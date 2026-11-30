@@ -78,13 +78,13 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 
 ## Run with Docker
 
-You need Docker. Fill in `.env` as above, then start the image with 512 MB of memory and a tenth of a processor, the smallest size that was measured:
+You need Docker. Fill in `.env` as above, then start the server:
 
 ```bash
 docker compose up --detach --build
 ```
 
-The image brings its own Chromium, so `CHROME_PATH` and `DATA_DIRECTORY` from `.env` are replaced. To try it with a full processor, run `CPUS=1 docker compose up --detach`. With a tenth of a processor, the first QR code takes about four minutes. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
+The image brings its own Chromium, so `CHROME_PATH` and `DATA_DIRECTORY` from `.env` are replaced. Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
 
 Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
 

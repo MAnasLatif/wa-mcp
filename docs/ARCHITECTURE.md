@@ -125,32 +125,22 @@ Development, staging and production use separate volumes, tokens and WhatsApp nu
 
 ## Deployment
 
-The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image with 512 MB of memory, no swap and a tenth of a processor, without capabilities, and with a volume for the browser profiles.
+The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image without capabilities, with no swap, with the volume `sessions` for the accounts, and with a memory limit of `MEMORY`, 1536 MB by default.
 
 The default profile of container runtimes blocks the user namespaces that the sandbox of Chromium needs, and its setuid helper fails without extra capabilities. The image therefore sets `CHROME_SANDBOX=off` (decision D13). Where the host allows user namespaces, `CHROME_SANDBOX=on` restores the sandbox.
 
-Chromium normally starts a process for every site and several helpers. Without swap, that exceeded 512 MB while loading WhatsApp Web and the container was killed. `CHROME_LOW_MEMORY=on` runs Chromium in one process without site isolation (decision D16). The image also starts Chromium at the lowest priority, because with a tenth of a processor it otherwise took all of it, and the server missed its health checks for three minutes.
+The image starts Chromium at the lowest priority, so that the server keeps answering while a browser loads WhatsApp Web. With a tenth of a processor, Chromium otherwise took all of it and the server missed its health checks for three minutes.
 
-Measured with one account before signing in, 512 MB and no swap:
+Measured with the Docker image and one processor, for one account signed in with a phone:
 
-| Processor | Chromium | Until the QR code | Highest memory of the container |
-|---|---|---|---|
-| 1 | default | none, killed for memory | 512 MB |
-| 1 | `CHROME_LOW_MEMORY=on` | 14 s | 446 MB |
-| 0.1 | `CHROME_LOW_MEMORY=on`, lowest priority | 201 s | 435 MB |
+| Measure | Value |
+|---|---|
+| Memory of the container while connected and idle | 547 to 595 MB |
+| Highest memory, while syncing after a reconnect | 714 MB |
+| Processor while connected and idle | 2 to 3% of one processor |
+| From connecting to the first QR code | 17 to 20 s |
 
-With the lowest priority, 2 of 58 health checks took longer than 5 seconds, at most 6 seconds, and the health check of Docker stayed healthy.
-
-### Small hosts
-
-Measured on a hosted container with 512 MB, no swap and a tenth of a processor, with `CHROME_LOW_MEMORY=on`:
-
-- The server alone uses about 60 MB. The first QR code arrived 70 to 75 seconds after connecting, with up to 475 MB in use.
-- WhatsApp Web did not replace the code in two to four minutes, while with a full processor it does after 60 seconds and then every 20. A code 90 seconds old still worked once, and was rejected another time.
-- The sign-in finished two to three minutes after the scan. A connected account used 470 to 490 MB and the whole processor.
-- Disconnecting and connecting again in the same process reached 505 MB. The host's health check then timed out after 5 seconds and the host restarted the container, which lost every account.
-
-One account fits, slowly. Such a host is enough to try the server, not to rely on it.
+Plan about 700 MB for each connected account, plus about 100 MB for the server, and set `MEMORY` to match. The default fits two accounts.
 
 ## Recovery
 

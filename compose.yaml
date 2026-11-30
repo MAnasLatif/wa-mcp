@@ -1,4 +1,5 @@
-# Runs the image with 512 MB of memory and 0.1 processor, the smallest size that was measured.
+# Runs the server with its sessions on the volume "sessions". Plan about 700 MB for each
+# connected account, so MEMORY allows two accounts by default. Raise it for more.
 services:
   wa-mcp:
     build: .
@@ -7,15 +8,13 @@ services:
     environment:
       CHROME_PATH: /usr/local/bin/chromium-background
       DATA_DIRECTORY: /data
-      CHROME_LOW_MEMORY: "on"
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
     volumes:
       - sessions:/data
-    mem_limit: 512m
+    mem_limit: ${MEMORY:-1536m}
     # Hosts give containers no swap. With swap allowed, a test passes that fails there.
-    memswap_limit: 512m
-    cpus: ${CPUS:-0.1}
+    memswap_limit: ${MEMORY:-1536m}
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 10s
