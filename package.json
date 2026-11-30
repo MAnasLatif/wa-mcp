@@ -18,9 +18,20 @@
   "scripts": {
     "format": "biome check --write .",
     "lint": "biome check --error-on-warnings .",
-    "verify": "pnpm lint"
+    "typecheck": "tsc",
+    "test": "vitest run --coverage",
+    "build": "node --eval \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8"
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "26.6.6",
+    "@vitest/coverage-v8": "5.1.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }
