@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 
@@ -36,12 +35,6 @@ const publicUrlSchema = z.string().transform((value, context) => {
   return url;
 });
 
-/** The pattern is strict because Buffer.from silently ignores characters that are not base64. */
-const encryptionKeySchema = z
-  .string()
-  .regex(/^[A-Za-z0-9+/]{43}=$/, "must be 32 bytes encoded as base64")
-  .transform((value) => Buffer.from(value, "base64"));
-
 const portSchema = z
   .string()
   .regex(/^\d{1,5}$/, "must be a number from 1 to 65535")
@@ -65,7 +58,6 @@ const environmentSchema = z.object({
     .string()
     .default(".wwebjs_auth")
     .transform((path) => resolve(path)),
-  SESSION_ENCRYPTION_KEY: encryptionKeySchema,
 });
 
 type ParsedEnvironment = z.output<typeof environmentSchema>;
@@ -83,8 +75,8 @@ export interface Configuration {
   readonly chromeSandbox: boolean;
   /** Runs Chromium in one process, so that one account fits into 512 MB. */
   readonly chromeLowMemory: boolean;
+  /** The mounted volume that holds the accounts and their sessions. */
   readonly dataDirectory: string;
-  readonly sessionEncryptionKey: Buffer;
 }
 
 /** Lists what is wrong by variable name only, so that it is safe to print and log. */
@@ -142,6 +134,5 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     chromeSandbox: parsed.CHROME_SANDBOX === "on",
     chromeLowMemory: parsed.CHROME_LOW_MEMORY === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
-    sessionEncryptionKey: parsed.SESSION_ENCRYPTION_KEY,
   };
 }
