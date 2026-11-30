@@ -55,6 +55,9 @@ const environmentSchema = z.object({
   }),
   PORT: portSchema.default(3000),
   PUBLIC_URL: publicUrlSchema,
+  MCP_ACCESS_TOKEN: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,256}$/, "must be 32 to 256 letters, digits, hyphens or underscores"),
   R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 hexadecimal characters"),
   R2_BUCKET: z
     .string()
@@ -73,6 +76,7 @@ export interface Configuration {
   readonly environment: ParsedEnvironment["NODE_ENV"];
   readonly port: number;
   readonly publicUrl: URL;
+  readonly accessToken: string;
   readonly r2: {
     readonly accountId: string;
     readonly bucket: string;
@@ -132,6 +136,7 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     environment: parsed.NODE_ENV,
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
+    accessToken: parsed.MCP_ACCESS_TOKEN,
     r2: {
       accountId: parsed.R2_ACCOUNT_ID,
       bucket: parsed.R2_BUCKET,

@@ -18,6 +18,7 @@ describe("start", () => {
     const result = run({
       NODE_ENV: "development",
       PUBLIC_URL: "http://localhost:3000",
+      MCP_ACCESS_TOKEN: "a".repeat(64),
       R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
       R2_BUCKET: "wa-sessions",
       R2_ACCESS_KEY_ID: "example-access-key-id",
