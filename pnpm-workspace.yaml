@@ -15,10 +15,8 @@ allowBuilds:
 overrides:
   basic-ftp: 6.2.6
   chromium-bidi>zod: 4.6.7
-
-# No fixed release of extract-zip exists. It only unpacks a browser that Puppeteer
-# downloads, and this server never downloads one. Remove when a fix is published.
-auditConfig:
-  ignoreGhsas:
-    - GHSA-jmr9-qjv8-65gv
-    - GHSA-7pqw-9j4j-h8q3
+  archiver-utils>glob: 14.0.6
+  readdir-glob>minimatch: 11.0.9
+  # No fixed release exists. It is loaded only to unpack a browser that Puppeteer
+  # downloads, and this server never downloads one, so it is not installed.
+  "@puppeteer/browsers>extract-zip": "-"

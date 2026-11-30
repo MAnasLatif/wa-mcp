@@ -70,7 +70,7 @@ Until session storage exists, accounts are forgotten on a restart, and removing 
 
 ## Dependencies
 
-whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.yaml` replaces those that have a fix. The advisories of `extract-zip` have no fix and are ignored, because it only unpacks a browser that Puppeteer downloads, and this server never downloads one.
+whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.yaml` replaces those that have a fix. `extract-zip` has none and is not installed, because it only unpacks a browser that Puppeteer downloads, and this server never downloads one. Check these replacements whenever whatsapp-web.js is updated.
 
 ## Trust boundaries
 
