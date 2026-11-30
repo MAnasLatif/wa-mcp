@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/MAnasLatif/wa-mcp/security/advisories/new
+    about: Report it privately. Never describe a vulnerability in a public issue.
+  - name: Requirements
+    url: https://github.com/MAnasLatif/wa-mcp/blob/main/docs/SRS.md
+    about: Check what is required and what is out of scope.
