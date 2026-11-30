@@ -21,7 +21,7 @@ export interface AccountSummary {
 }
 
 export type SignInState =
-  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "code"; readonly code: string; readonly ageMs: number }
   | { readonly kind: "connected" }
   | { readonly kind: "pending" }
   | { readonly kind: "disconnected"; readonly problem?: AccountProblem };
@@ -37,6 +37,10 @@ interface Account {
   status: AccountStatus;
   problem: AccountProblem | undefined;
   qrCode: string | undefined;
+  /** When the current code arrived, in milliseconds since the epoch. */
+  qrCodeAt: number;
+  /** How many codes the current session has received. */
+  qrCodeCount: number;
   session: WhatsAppSession | undefined;
   /** Runs connecting and disconnecting one after another, so that no browser is left behind. */
   queue: Promise<void>;
@@ -74,6 +78,8 @@ export class AccountManager {
       status: "disconnected",
       problem: undefined,
       qrCode: undefined,
+      qrCodeAt: 0,
+      qrCodeCount: 0,
       session: undefined,
       queue: Promise.resolve(),
       watchers: new Set(),
@@ -146,13 +152,14 @@ export class AccountManager {
       });
 
     const session: WhatsAppSession = this.#createSession(account.id, {
-      onQrCode: (code) => ifCurrent(() => this.#update(account, "waiting_for_sign_in", code)),
+      onQrCode: (code) => ifCurrent(() => this.#receiveCode(account, code)),
       onSigningIn: () => ifCurrent(() => this.#update(account, "signing_in")),
       onReady: () => ifCurrent(() => this.#update(account, "connected")),
       onClosed: closeLater,
     });
     account.session = session;
     account.problem = undefined;
+    account.qrCodeCount = 0;
     this.#update(account, "starting");
     session.start().catch(() => closeLater("start_failed"));
   }
@@ -172,14 +179,29 @@ export class AccountManager {
     this.#update(account, "disconnected");
   }
 
+  #receiveCode(account: Account, code: string): void {
+    account.qrCodeAt = Date.now();
+    account.qrCodeCount += 1;
+    // Shows whether WhatsApp Web keeps replacing the code, which it stops doing when the
+    // browser is short of processor or memory.
+    this.#logger.info("account.sign_in_code", {
+      accountId: account.id,
+      number: account.qrCodeCount,
+    });
+    this.#update(account, "waiting_for_sign_in", code);
+  }
+
   #update(account: Account, status: AccountStatus, qrCode?: string): void {
+    const isChange = account.status !== status;
     account.status = status;
     account.qrCode = qrCode;
-    this.#logger.info("account.status", {
-      accountId: account.id,
-      status,
-      ...(account.problem === undefined ? {} : { problem: account.problem }),
-    });
+    if (isChange) {
+      this.#logger.info("account.status", {
+        accountId: account.id,
+        status,
+        ...(account.problem === undefined ? {} : { problem: account.problem }),
+      });
+    }
     for (const notify of [...account.watchers]) {
       notify();
     }
@@ -203,7 +225,7 @@ function signInState(account: Account): SignInState {
     case "waiting_for_sign_in":
       return account.qrCode === undefined
         ? { kind: "pending" }
-        : { kind: "code", code: account.qrCode };
+        : { kind: "code", code: account.qrCode, ageMs: Date.now() - account.qrCodeAt };
     default:
       return { kind: "pending" };
   }

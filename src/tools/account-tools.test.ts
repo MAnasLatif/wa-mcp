@@ -143,6 +143,28 @@ describe("account tools", () => {
     expect(logs).not.toContain(QR_CODE.slice(0, 20));
   });
 
+  it("says how old the code is, and what to do when no new one arrives", async () => {
+    const id = await add();
+    await call("wa_connect_account", { account_id: id });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+      sessions[0]?.onQrCode(QR_CODE);
+
+      const fresh = await call("wa_get_sign_in_code", { account_id: id });
+      expect(fresh.text).toContain("arrived 0 seconds ago");
+      expect(fresh.text).toContain("wa_list_accounts until the account is connected");
+
+      vi.setSystemTime(new Date("2026-12-01T10:01:30Z"));
+      const stale = await call("wa_get_sign_in_code", { account_id: id });
+      expect(stale.image?.mimeType).toBe("image/png");
+      expect(stale.text).toContain("No new code has arrived for 90 seconds");
+      expect(stale.text).toContain("wa_disconnect_account and then wa_connect_account");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("explains every end of a connection, and what to do next", async () => {
     for (const reason of [
       "signed_out",

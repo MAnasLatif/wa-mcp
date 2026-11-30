@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger } from "../logging/logger.js";
 import { AccountError, AccountManager } from "./account-manager.js";
 import type { CloseReason, SessionEvents, WhatsAppSession } from "./session.js";
@@ -125,6 +125,34 @@ describe("AccountManager", () => {
       expect(statusOf(id)?.status).toBe("signing_in");
       session().events.onReady();
       expect(statusOf(id)?.status).toBe("connected");
+    });
+
+    it("logs each code by its number, and each status once", async () => {
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+      session().events.onQrCode("code-1");
+      session().events.onQrCode("code-2");
+      session().events.onSigningIn();
+      session().events.onSigningIn();
+
+      const events = logs
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line["event"] !== "account.added")
+        .map(({ event, status, number }) => ({ event, status, number }));
+      expect(events).toEqual([
+        { event: "account.status", status: "starting" },
+        { event: "account.sign_in_code", number: 1 },
+        { event: "account.status", status: "waiting_for_sign_in" },
+        { event: "account.sign_in_code", number: 2 },
+        { event: "account.status", status: "signing_in" },
+      ]);
+
+      await manager.disconnect(id);
+      await manager.connect(id);
+      session().events.onQrCode("code-3");
+      expect(logs.trim().split("\n").at(-2)).toContain('"number":1');
     });
 
     it("opens one session, also when called many times at once", async () => {
@@ -276,6 +304,10 @@ describe("AccountManager", () => {
   });
 
   describe("waiting for the sign-in", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("returns a code that arrives while waiting", async () => {
       const { id } = manager.add("Personal");
       await manager.connect(id);
@@ -283,7 +315,22 @@ describe("AccountManager", () => {
 
       session().events.onQrCode("code-1");
 
-      expect(await waiting).toEqual({ kind: "code", code: "code-1" });
+      expect(await waiting).toEqual({ kind: "code", code: "code-1", ageMs: expect.any(Number) });
+    });
+
+    it("says how old the code is", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+      session().events.onQrCode("code-1");
+      vi.setSystemTime(new Date("2026-12-01T10:01:30Z"));
+
+      expect(await manager.waitForSignIn(id, 10)).toEqual({
+        kind: "code",
+        code: "code-1",
+        ageMs: 90_000,
+      });
     });
 
     it("returns the newest code", async () => {
@@ -292,7 +339,11 @@ describe("AccountManager", () => {
       session().events.onQrCode("code-1");
       session().events.onQrCode("code-2");
 
-      expect(await manager.waitForSignIn(id, 10)).toEqual({ kind: "code", code: "code-2" });
+      expect(await manager.waitForSignIn(id, 10)).toEqual({
+        kind: "code",
+        code: "code-2",
+        ageMs: expect.any(Number),
+      });
     });
 
     it("does not return a code once it has been used", async () => {
