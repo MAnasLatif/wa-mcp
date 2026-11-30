@@ -30,6 +30,7 @@
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
     "@commitlint/types": "21.2.3",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.1",
     "lefthook": "2.2.2",
@@ -37,6 +38,8 @@
     "vitest": "5.1.1"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "zod": "4.6.7"
   }
 }
