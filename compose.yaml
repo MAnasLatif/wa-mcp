@@ -1,5 +1,9 @@
 # Runs the server with its sessions on the volume "sessions". Plan about 700 MB for each
 # connected account, so MEMORY allows two accounts by default. Raise it for more.
+#
+# On a server, start it with the profile "https": Caddy then answers on ports 80 and 443 at
+# the host of PUBLIC_URL, and gets and renews its certificate by itself.
+#   docker compose --profile https up --detach --build
 services:
   wa-mcp:
     build: .
@@ -19,5 +23,30 @@ services:
     stop_grace_period: 10s
     restart: unless-stopped
 
+  https:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [https]
+    env_file: .env
+    # The address comes from PUBLIC_URL. Caddy keeps the Host header, which the server checks.
+    command:
+      - sh
+      - -c
+      - exec caddy reverse-proxy --from "$$PUBLIC_URL" --to "wa-mcp:$${PORT:-3000}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - certificates:/data
+      - caddy-config:/config
+    depends_on:
+      wa-mcp:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
 volumes:
   sessions:
+  # Caddy's certificates. Keeping them avoids asking the authority again on every start.
+  certificates:
+  caddy-config:
