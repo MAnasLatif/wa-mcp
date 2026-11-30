@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-const BEARER_PATTERN = /^Bearer ([A-Za-z0-9_-]{1,256})$/i;
+const BEARER_PATTERN = /^Bearer ([A-Za-z0-9._~+/-]{1,256}=*)$/i;
 
 /** Hashing first gives both sides the same length, which the comparison needs. */
 function digest(token: string): Buffer {
