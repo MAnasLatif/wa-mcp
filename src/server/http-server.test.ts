@@ -28,9 +28,10 @@ describe("createHttpServer", () => {
       logger,
     });
     const listening = server;
-    await new Promise<void>((resolve) => listening.listen(0, resolve));
+    // Another program on a loopback address with the same port would get the requests.
+    await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", resolve));
     const { port } = listening.address() as AddressInfo;
-    return fetch(`http://localhost:${port}/mcp`, {
+    return fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
       headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
       body: "{}",

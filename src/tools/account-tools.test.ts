@@ -48,6 +48,8 @@ describe("account tools", () => {
       }),
       {
         port: 0,
+        // Another program on a loopback address with the same port would get the requests.
+        host: "127.0.0.1",
         createSession: (_accountId, events) => {
           if (createError) {
             throw createError;
@@ -59,7 +61,7 @@ describe("account tools", () => {
     );
     client = new Client({ name: "test", version: "1" });
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(`http://localhost:${server.port}/mcp`), {
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
       }),
     );

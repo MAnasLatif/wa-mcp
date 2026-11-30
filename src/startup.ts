@@ -24,6 +24,8 @@ export interface RunningServer {
 export interface StartOptions {
   /** Replaces the configured port. Port 0 lets the system choose a free one. */
   readonly port?: number;
+  /** The address to listen on. By default the server listens on every address. */
+  readonly host?: string;
   /** Time that a request in progress has to finish when the server stops. */
   readonly shutdownGraceMs?: number;
   /** Replaces WhatsApp Web, so that tests need no browser. */
@@ -97,7 +99,7 @@ export async function start(
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(options.port ?? configuration.port, () => {
+      server.listen(options.port ?? configuration.port, options.host, () => {
         server.off("error", reject);
         resolve();
       });
