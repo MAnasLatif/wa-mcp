@@ -1,0 +1,207 @@
+import { Buffer } from "node:buffer";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import jsqr from "jsqr";
+import { PNG } from "pngjs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionEvents } from "../accounts/session.js";
+import { createLogger } from "../logging/logger.js";
+import { type RunningServer, start } from "../startup.js";
+
+const TOKEN = "test-token-".padEnd(64, "x");
+const QR_CODE = `2@${"abcDEF123".repeat(15)},key-one==,key-two==,key-three==,1`;
+
+interface Content {
+  readonly type: string;
+  readonly text?: string;
+  readonly data?: string;
+  readonly mimeType?: string;
+}
+
+describe("account tools", () => {
+  let server: RunningServer;
+  let client: Client;
+  let sessions: SessionEvents[];
+  let createError: Error | undefined;
+  let logs: string;
+
+  beforeEach(async () => {
+    sessions = [];
+    createError = undefined;
+    logs = "";
+    server = await start(
+      {
+        NODE_ENV: "development",
+        PUBLIC_URL: "http://localhost",
+        MCP_ACCESS_TOKEN: TOKEN,
+        CHROME_PATH: "/nonexistent/chrome",
+        R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+        R2_BUCKET: "wa-sessions",
+        R2_ACCESS_KEY_ID: "example-access-key-id",
+        R2_SECRET_ACCESS_KEY: "example-secret-access-key",
+        SESSION_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+      },
+      createLogger({
+        write: (line: string) => {
+          logs += line;
+          return true;
+        },
+      }),
+      {
+        port: 0,
+        createSession: (_accountId, events) => {
+          if (createError) {
+            throw createError;
+          }
+          sessions.push(events);
+          return { start: async () => undefined, stop: async () => undefined };
+        },
+      },
+    );
+    client = new Client({ name: "test", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://localhost:${server.port}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+      }),
+    );
+  });
+
+  afterEach(async () => {
+    await client.close();
+    await server.stop();
+  });
+
+  async function call(name: string, args: Record<string, unknown> = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    const content = result.content as Content[];
+    return {
+      isError: result.isError === true,
+      text: content.map((item) => item.text ?? "").join(""),
+      image: content.find((item) => item.type === "image"),
+      data: result.structuredContent as Record<string, unknown> | undefined,
+    };
+  }
+
+  async function add(name = "Personal"): Promise<string> {
+    return String((await call("wa_add_account", { name })).data?.["id"]);
+  }
+
+  it("marks what each tool does, so that clients can ask for approval", async () => {
+    const { tools } = await client.listTools();
+
+    const hints = tools.map(({ name, annotations }) => [
+      name,
+      annotations?.readOnlyHint,
+      annotations?.destructiveHint ?? false,
+    ]);
+    expect(hints).toEqual([
+      ["wa_list_accounts", true, false],
+      ["wa_add_account", false, false],
+      ["wa_connect_account", false, false],
+      ["wa_get_sign_in_code", true, false],
+      ["wa_disconnect_account", false, false],
+    ]);
+  });
+
+  it("names the account explicitly in every tool that acts on one", async () => {
+    const { tools } = await client.listTools();
+
+    const acting = tools.filter(({ name }) => !/list|add/.test(name));
+    expect(acting.map(({ inputSchema }) => inputSchema.required)).toEqual(
+      Array(3).fill(["account_id"]),
+    );
+  });
+
+  it("adds, lists, connects and disconnects an account", async () => {
+    const id = await add();
+
+    expect((await call("wa_list_accounts")).data).toEqual({
+      accounts: [{ id, name: "Personal", status: "disconnected" }],
+    });
+    expect((await call("wa_connect_account", { account_id: id })).data?.["status"]).toBe(
+      "starting",
+    );
+    sessions[0]?.onReady();
+    expect((await call("wa_get_sign_in_code", { account_id: id })).text).toContain("connected");
+    expect((await call("wa_disconnect_account", { account_id: id })).data?.["status"]).toBe(
+      "disconnected",
+    );
+  });
+
+  it("returns the QR code as an image that can be scanned, and never as text", async () => {
+    const id = await add();
+    await call("wa_connect_account", { account_id: id });
+    sessions[0]?.onQrCode(QR_CODE);
+
+    const { image, text } = await call("wa_get_sign_in_code", { account_id: id });
+
+    expect(image?.mimeType).toBe("image/png");
+    const png = PNG.sync.read(Buffer.from(image?.data ?? "", "base64"));
+    expect(jsqr.default(new Uint8ClampedArray(png.data), png.width, png.height)?.data).toBe(
+      QR_CODE,
+    );
+    expect(text).not.toContain(QR_CODE.slice(0, 20));
+    expect(logs).not.toContain(QR_CODE.slice(0, 20));
+  });
+
+  it("explains every end of a connection, and what to do next", async () => {
+    for (const reason of [
+      "signed_out",
+      "sign_in_expired",
+      "conflict",
+      "connection_lost",
+    ] as const) {
+      const id = await add(reason);
+      await call("wa_connect_account", { account_id: id });
+      sessions.at(-1)?.onClosed(reason);
+      await vi.waitFor(async () =>
+        expect((await call("wa_get_sign_in_code", { account_id: id })).text).toMatch(/again/),
+      );
+    }
+  });
+
+  it("says that an account must be connected before it has a code", async () => {
+    const id = await add();
+
+    expect((await call("wa_get_sign_in_code", { account_id: id })).text).toContain("Connect it");
+  });
+
+  it.each(["wa_connect_account", "wa_get_sign_in_code", "wa_disconnect_account"])(
+    "%s explains an unknown account",
+    async (tool) => {
+      const result = await call(tool, { account_id: "acc_unknown" });
+
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("List the accounts");
+    },
+  );
+
+  it.each([
+    ["wa_add_account", {}],
+    ["wa_add_account", { name: "" }],
+    ["wa_add_account", { name: "x".repeat(201) }],
+    ["wa_add_account", { name: "Personal", extra: true }],
+    ["wa_connect_account", {}],
+    ["wa_connect_account", { account_id: 1 }],
+    ["wa_connect_account", { account_id: "x".repeat(65) }],
+  ])("%s rejects %j", async (tool, args) => {
+    expect((await call(tool, args)).isError).toBe(true);
+  });
+
+  it("hides the detail of an unexpected failure", async () => {
+    const id = await add();
+    createError = new Error("private detail");
+
+    const result = await call("wa_connect_account", { account_id: id });
+
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining("failed") });
+    expect(result.text + logs).not.toContain("private detail");
+    expect(logs).toContain("tool.failed");
+  });
+
+  it("never logs a name", async () => {
+    await add("Very private name");
+    await call("wa_list_accounts");
+
+    expect(logs).not.toContain("private");
+  });
+});
