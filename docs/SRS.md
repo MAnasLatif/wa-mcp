@@ -6,7 +6,7 @@ Build an open-source, self-hosted, remote WhatsApp MCP Server using `whatsapp-we
 
 - Anyone can deploy their own server and connect their own WhatsApp accounts.
 - Each deployment has one owner, who may connect many WhatsApp accounts.
-- Each owner provides their own hosting, Cloudflare R2 bucket, and secrets. The project hosts no central service and holds no user data.
+- Each owner provides their own hosting, Vercel Blob store, and secrets. The project hosts no central service and holds no user data.
 - The server contains no AI. It exposes WhatsApp as MCP tools, and the connected client provides the intelligence.
 
 Official library: https://wwebjs.dev/
@@ -17,7 +17,7 @@ Official library: https://wwebjs.dev/
 - whatsapp-web.js
 - Official MCP SDK
 - Puppeteer and Chromium
-- Cloudflare R2
+- Vercel Blob
 - Docker and Docker Compose
 - Streamable HTTP transport
 
@@ -89,9 +89,9 @@ The server acts only on client requests. It must not reply to incoming messages 
 
 Users should never need to access the hosting dashboard or server terminal to authenticate WhatsApp.
 
-## 7. Cloudflare R2 Session Storage
+## 7. Session Storage in Vercel Blob
 
-- Use RemoteAuth with Cloudflare R2.
+- Use RemoteAuth with a private Vercel Blob store.
 - Store all account sessions and necessary account metadata remotely.
 - Automatically back up sessions every five minutes, and also on a clean shutdown.
 - Encrypt sessions before upload.
@@ -193,8 +193,9 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D11 | Security reports go through GitHub private vulnerability reporting. |
 | D12 | The verification workflow runs on pull requests and on pushes to `main`. Pull requests from forks get a read-only token and no secrets, and `pull_request_target` is never used. Code analysis runs only on pushes to `main`. |
 | D13 | In the Docker image the sandbox of Chromium is off, because the default profile of container runtimes blocks what it needs. The container runs without root rights and without capabilities. `CHROME_SANDBOX=on` restores it where the host allows. |
-| D14 | The R2 variables are optional until session storage uses them. Either all four are set or none. |
+| D14 | Replaced by D19. The R2 variables are optional until session storage uses them. Either all four are set or none. |
 | D15 | Replaced by D18. On Render's free plan, a scheduled workflow requests `/healthz` every five minutes, so that the service does not sleep. The owner asked for it, as an exception to the rule that CI runs no product jobs. It stops when the secret `RENDER_URL` is removed. |
 | D16 | With 512 MB, Chromium runs in one process without site isolation (`CHROME_LOW_MEMORY=on`), and the image starts it at the lowest priority. Otherwise the container is killed for memory, or misses its health checks. It is less isolated, so it is off by default. |
 | D17 | Replaced by D18. With `KEEP_AWAKE=on`, the server requests its own public health check every five minutes, because GitHub started no scheduled run of the workflow of D15 in two hours and the free service fell asleep. The workflow stays as a second source. |
 | D18 | The project is not deployed on Render, at the owner's request, and nothing requests the server to keep it awake. The owner chose Vercel, which builds the `Dockerfile` with its Container Runtime. |
+| D19 | Sessions are stored in a private Vercel Blob store instead of Cloudflare R2, at the owner's request, because the server runs on Vercel, which provides it. Sessions are still encrypted before upload. The `R2_*` variables are no longer read. |
