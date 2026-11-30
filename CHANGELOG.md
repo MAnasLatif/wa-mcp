@@ -10,5 +10,6 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Repository structure, community files, workflows and checks
 - Validation of the configuration at startup
 - MCP endpoint over Streamable HTTP, with an access token
+- Several WhatsApp accounts, each with its own browser, that sign in with a QR code
 
 [Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main

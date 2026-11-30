@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, and accounts that sign in with a QR code. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -34,9 +34,10 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Planned |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Account tools implemented |
 | Permissions and confirmation | The only place that decides whether an action may run | Planned |
-| Account manager | Life cycle, isolation and recovery of each account | Planned |
+| Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
+| WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting |
 | Session storage | Encrypt, back up, restore and lock sessions | Planned |
 | Media | Short-lived links and unmodified inline content | Planned |
 | Temporary pages | QR codes, pairing codes and approvals | Planned |
@@ -54,6 +55,22 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
 Logs are lines of JSON. They hold identifiers, states and counts, and never tokens, paths that are not known, or content.
+
+## Accounts
+
+`src/accounts` manages accounts and knows nothing about a browser. `src/whatsapp` connects one account through whatsapp-web.js, with its own browser process and profile.
+
+- Connecting and disconnecting an account run one after another, so a profile is never open twice and no browser is left behind.
+- Events of an earlier session are ignored.
+- An account that fails is closed and reports why. Other accounts are not affected.
+- whatsapp-web.js runs its event handlers detached. A rejection that nobody handles is logged and does not end the process, because it would disconnect every account.
+- A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
+
+Until session storage exists, accounts are forgotten on a restart, and removing an account is not possible. Profiles stay in `DATA_DIRECTORY`, which must be protected like a password.
+
+## Dependencies
+
+whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.yaml` replaces those that have a fix. The advisories of `extract-zip` have no fix and are ignored, because it only unpacks a browser that Puppeteer downloads, and this server never downloads one.
 
 ## Trust boundaries
 

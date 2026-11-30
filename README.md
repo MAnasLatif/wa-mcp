@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Early development.** The server accepts MCP clients with a token. WhatsApp features are not implemented yet, so there is nothing to deploy. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Early development.** A client can add WhatsApp accounts and sign in with a QR code. Reading, sending and keeping accounts after a restart are not implemented yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -24,9 +24,10 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 |---|---|
 | Runtime | Node.js 26 and TypeScript |
 | Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
+| WhatsApp | whatsapp-web.js with Google Chrome or Chromium |
 | Configuration | Zod |
 | Checks | Biome, Vitest, Lefthook and commitlint |
-| Planned | whatsapp-web.js, Chromium, Cloudflare R2 and Docker |
+| Planned | Cloudflare R2 and Docker |
 
 ## Structure
 
@@ -37,16 +38,19 @@ docs/
   ARCHITECTURE.md      Design, deployment and recovery
   USERFLOW.md          Owner and client journeys
 src/
+  accounts/            Life cycle of each account, without a browser
   config/              Environment variables and their validation
   logging/             Structured logs without private data
   server/              HTTP endpoint, access token and MCP handler
+  tools/               MCP tools
+  whatsapp/            Adapter for whatsapp-web.js
   startup.ts           Starts and stops the server
   main.ts              Entry point
 ```
 
 ## Setup
 
-You need [Git](https://git-scm.com), [Node.js 26](https://nodejs.org) and [pnpm](https://pnpm.io/installation). pnpm switches to the version this project pins.
+You need [Git](https://git-scm.com), [Node.js 26](https://nodejs.org), [pnpm](https://pnpm.io/installation), and Google Chrome or Chromium. pnpm switches to the version this project pins.
 
 ```bash
 git clone https://github.com/MAnasLatif/wa-mcp.git
@@ -61,6 +65,16 @@ Fill in `.env`, then build and start the server:
 pnpm build
 pnpm start
 ```
+
+Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header `Authorization: Bearer` followed by your token. Then ask it to add and connect a WhatsApp account.
+
+| Tool | What it does |
+|---|---|
+| `wa_list_accounts` | Lists the accounts and their status |
+| `wa_add_account` | Adds an account |
+| `wa_connect_account` | Connects an account |
+| `wa_get_sign_in_code` | Returns the QR code as an image |
+| `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
 
 ## Commands
 
