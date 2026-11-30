@@ -1,4 +1,4 @@
-# Runs the image with the limits of Render's free plan: 512 MB of memory and 0.1 processor.
+# Runs the image with 512 MB of memory and 0.1 processor, the smallest size that was measured.
 services:
   wa-mcp:
     build: .
@@ -13,7 +13,7 @@ services:
     volumes:
       - sessions:/data
     mem_limit: 512m
-    # Render has no swap. With swap allowed, a test passes that fails there.
+    # Hosts give containers no swap. With swap allowed, a test passes that fails there.
     memswap_limit: 512m
     cpus: ${CPUS:-0.1}
     cap_drop: [ALL]

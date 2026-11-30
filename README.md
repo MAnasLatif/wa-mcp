@@ -79,21 +79,13 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 
 ## Run with Docker
 
-You need Docker. Fill in `.env` as above, then start the image with the limits of Render's free plan:
+You need Docker. Fill in `.env` as above, then start the image with 512 MB of memory and a tenth of a processor, the smallest size that was measured:
 
 ```bash
 docker compose up --detach --build
 ```
 
 The image brings its own Chromium, so `CHROME_PATH` and `DATA_DIRECTORY` from `.env` are replaced. To try it with a full processor, run `CPUS=1 docker compose up --detach`. With a tenth of a processor, the first QR code takes about four minutes. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
-
-## Deploy on Render
-
-The free plan of [Render](https://render.com) runs one account, slowly. Read the limits in [ARCHITECTURE.md](docs/ARCHITECTURE.md#render) first.
-
-1. Create a blueprint from this repository in the Render dashboard. `render.yaml` describes the service, and Render generates the secrets.
-2. Copy `MCP_ACCESS_TOKEN` from the environment of the service into your MCP client, and connect it to `https://<your service>.onrender.com/mcp`.
-3. The blueprint sets `KEEP_AWAKE=on`, so the server keeps itself awake. As a second source, add the address of the service as the repository secret `RENDER_URL`, and the workflow `Keep alive` requests it every five minutes.
 
 ## Commands
 

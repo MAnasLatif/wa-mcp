@@ -106,11 +106,11 @@ Development, staging and production use separate R2 buckets, encryption keys and
 
 ## Deployment
 
-The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/healthz`. `compose.yaml` runs the image with the limits of Render's free plan, without capabilities, and with a volume for the browser profiles.
+The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/healthz`. `compose.yaml` runs the image with 512 MB of memory, no swap and a tenth of a processor, without capabilities, and with a volume for the browser profiles.
 
 The default profile of container runtimes blocks the user namespaces that the sandbox of Chromium needs, and its setuid helper fails without extra capabilities. The image therefore sets `CHROME_SANDBOX=off` (decision D13). Where the host allows user namespaces, `CHROME_SANDBOX=on` restores the sandbox.
 
-Chromium normally starts a process for every site and several helpers. Without swap, as on Render, that exceeded 512 MB while loading WhatsApp Web and the container was killed. `CHROME_LOW_MEMORY=on` runs Chromium in one process without site isolation (decision D16). The image also starts Chromium at the lowest priority, because with a tenth of a processor it otherwise took all of it, and the server missed its health checks for three minutes.
+Chromium normally starts a process for every site and several helpers. Without swap, that exceeded 512 MB while loading WhatsApp Web and the container was killed. `CHROME_LOW_MEMORY=on` runs Chromium in one process without site isolation (decision D16). The image also starts Chromium at the lowest priority, because with a tenth of a processor it otherwise took all of it, and the server missed its health checks for three minutes.
 
 Measured with one account before signing in, 512 MB and no swap:
 
@@ -122,13 +122,16 @@ Measured with one account before signing in, 512 MB and no swap:
 
 With the lowest priority, 2 of 58 health checks took longer than 5 seconds, at most 6 seconds, and the health check of Docker stayed healthy.
 
-### Render
+### Small hosts
 
-`render.yaml` describes one web service on the free plan, built from the `Dockerfile` in Singapore, deployed when the checks on `main` pass and a file that goes into the image changed, and checked at `/healthz`. It sets `CHROME_LOW_MEMORY=on`. Render generates `MCP_ACCESS_TOKEN` and `SESSION_ENCRYPTION_KEY`, and provides the public address as `RENDER_EXTERNAL_URL`, which the server uses when `PUBLIC_URL` is not set.
+Measured on a hosted container with 512 MB, no swap and a tenth of a processor, with `CHROME_LOW_MEMORY=on`:
 
-The free plan has 512 MB of memory, a tenth of a processor, no disk, and 750 hours a month. A free service sleeps after 15 minutes without requests. With `KEEP_AWAKE=on`, which the blueprint sets, the server requests its own public `/healthz` every five minutes (decision D17). The request leaves the host and comes back through the proxy of Render, which counts it as traffic. The workflow `keep-alive.yml` does the same from GitHub as a second source (decision D15), but GitHub started none of its scheduled runs in the first two hours. One service that never sleeps uses up to 744 hours a month. GitHub can start a scheduled workflow late, and disables it in a public repository after 60 days without activity. Every deployment and restart loses the sessions until session storage exists.
+- The server alone uses about 60 MB. The first QR code arrived 70 to 75 seconds after connecting, with up to 475 MB in use.
+- WhatsApp Web did not replace the code in two to four minutes, while with a full processor it does after 60 seconds and then every 20. A code 90 seconds old still worked once, and was rejected another time.
+- The sign-in finished two to three minutes after the scan. A connected account used 470 to 490 MB and the whole processor.
+- Disconnecting and connecting again in the same process reached 505 MB. The host's health check then timed out after 5 seconds and the host restarted the container, which lost every account.
 
-The server alone uses about 60 MB. Signing in loads the chats and needs more memory, which is not measured yet. Rollback is documented before the first release.
+One account fits, slowly. Such a host is enough to try the server, not to rely on it. Every restart loses the sessions until session storage exists. Rollback is documented before the first release.
 
 ## Recovery
 
