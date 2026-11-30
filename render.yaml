@@ -28,6 +28,8 @@ services:
         value: production
       - key: CHROME_LOW_MEMORY
         value: "on"
+      - key: KEEP_AWAKE
+        value: "on"
       - key: MCP_ACCESS_TOKEN
         generateValue: true
       - key: SESSION_ENCRYPTION_KEY
