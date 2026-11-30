@@ -37,7 +37,6 @@ describe("loadConfiguration", () => {
       accessToken: ACCESS_TOKEN,
       chromePath: "/usr/bin/chromium",
       chromeSandbox: true,
-      chromeLowMemory: false,
       dataDirectory: "/data",
     });
   });
@@ -69,18 +68,6 @@ describe("loadConfiguration", () => {
     );
   });
 
-  it.each([
-    ["on", true],
-    ["off", false],
-  ])("reads CHROME_LOW_MEMORY=%s", (value, expected) => {
-    expect(
-      loadConfiguration({ ...validVariables(), CHROME_LOW_MEMORY: value }).chromeLowMemory,
-    ).toBe(expected);
-    expect(problemsWith({ CHROME_LOW_MEMORY: "yes" })).toEqual([
-      "CHROME_LOW_MEMORY must be on or off",
-    ]);
-  });
-
   it("ignores variables that it no longer reads", () => {
     const variables: NodeJS.ProcessEnv = {
       ...validVariables(),
@@ -89,11 +76,13 @@ describe("loadConfiguration", () => {
       R2_BUCKET: "Not A Valid Bucket",
       R2_SECRET_ACCESS_KEY: "has spaces",
       SESSION_ENCRYPTION_KEY: "not a key",
+      CHROME_LOW_MEMORY: "yes",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
     expect(loadConfiguration(variables)).not.toHaveProperty("r2");
     expect(loadConfiguration(variables)).not.toHaveProperty("sessionEncryptionKey");
+    expect(loadConfiguration(variables)).not.toHaveProperty("chromeLowMemory");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 

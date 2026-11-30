@@ -53,7 +53,6 @@ const environmentSchema = z.object({
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
   CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
   CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
-  CHROME_LOW_MEMORY: z.enum(["on", "off"], { error: "must be on or off" }).default("off"),
   DATA_DIRECTORY: z
     .string()
     .default(".wwebjs_auth")
@@ -73,8 +72,6 @@ export interface Configuration {
   readonly chromePath: string;
   /** Off where the host blocks the namespaces that the sandbox of Chromium needs, as in most containers. */
   readonly chromeSandbox: boolean;
-  /** Runs Chromium in one process, so that one account fits into 512 MB. */
-  readonly chromeLowMemory: boolean;
   /** The mounted volume that holds the accounts and their sessions. */
   readonly dataDirectory: string;
 }
@@ -132,7 +129,6 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     accessToken: parsed.MCP_ACCESS_TOKEN,
     chromePath: parsed.CHROME_PATH,
     chromeSandbox: parsed.CHROME_SANDBOX === "on",
-    chromeLowMemory: parsed.CHROME_LOW_MEMORY === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
   };
 }
