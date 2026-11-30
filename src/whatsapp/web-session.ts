@@ -1,4 +1,6 @@
 import type { EventEmitter } from "node:events";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import whatsapp from "whatsapp-web.js";
 import type {
   CloseReason,
@@ -142,9 +144,30 @@ async function settleWithin(
   return isSettled;
 }
 
+/** The folder in which whatsapp-web.js LocalAuth keeps the browser profile of an account. */
+export function profileDirectory(dataDirectory: string, accountId: string): string {
+  return join(dataDirectory, `session-${accountId}`);
+}
+
+/** The files with which Chromium marks a profile as open, naming the host and the process. */
+const PROFILE_LOCKS = ["SingletonLock", "SingletonSocket", "SingletonCookie"];
+
+/**
+ * Removes the marks that a browser left in a profile when its container stopped. Docker gives
+ * a recreated container a new host name, and Chromium then refuses the profile as open on
+ * another computer. This is safe because the volume lock lets only this server use the
+ * profiles, and an account never runs two sessions at once.
+ */
+export function removeProfileLocks(directory: string): void {
+  for (const name of PROFILE_LOCKS) {
+    rmSync(join(directory, name), { force: true });
+  }
+}
+
 export function createWebSessionFactory(options: WebSessionOptions): SessionFactory {
-  return (accountId, events) =>
-    new WebSession(
+  return (accountId, events) => {
+    removeProfileLocks(profileDirectory(options.dataDirectory, accountId));
+    return new WebSession(
       new whatsapp.Client({
         authStrategy: new whatsapp.LocalAuth({
           clientId: accountId,
@@ -167,4 +190,5 @@ export function createWebSessionFactory(options: WebSessionOptions): SessionFact
       }),
       events,
     );
+  };
 }

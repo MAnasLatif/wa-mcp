@@ -1,9 +1,13 @@
 import { EventEmitter } from "node:events";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   chromeArguments,
   createWebSessionFactory,
+  profileDirectory,
+  removeProfileLocks,
   toCloseReason,
   WebSession,
 } from "./web-session.js";
@@ -171,5 +175,30 @@ describe("createWebSessionFactory", () => {
 
     await expect(session.start()).rejects.toThrow();
     await session.stop();
+  });
+});
+
+describe("removeProfileLocks", () => {
+  it("removes the marks of a browser that another container left, and keeps the profile", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "wa-mcp-profile-"));
+    const profile = profileDirectory(dataDirectory, "acc_0123456789abcdef");
+    try {
+      await mkdir(profile);
+      await symlink("old-container-host-123", join(profile, "SingletonLock"));
+      await symlink("/tmp/missing/socket", join(profile, "SingletonSocket"));
+      await writeFile(join(profile, "SingletonCookie"), "1");
+      await writeFile(join(profile, "Local State"), "{}");
+
+      removeProfileLocks(profile);
+
+      expect(profile).toBe(join(dataDirectory, "session-acc_0123456789abcdef"));
+      expect(await readdir(profile)).toEqual(["Local State"]);
+    } finally {
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts a profile that does not exist yet", () => {
+    expect(() => removeProfileLocks(join(tmpdir(), "wa-mcp-missing-profile"))).not.toThrow();
   });
 });
