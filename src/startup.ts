@@ -6,6 +6,8 @@ import { ConfigurationError, loadConfiguration } from "./config/configuration.js
 import type { Logger } from "./logging/logger.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
+import { FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
+import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
 
@@ -13,6 +15,8 @@ export const SHUTDOWN_GRACE_MS = 3_000;
 
 export interface RunningServer {
   readonly port: number;
+  /** Settles when another server took the data volume. The process must then stop. */
+  readonly volumeLost: Promise<void>;
   /** Finishes the requests in progress, and closes what is left after the grace period. */
   stop(): Promise<void>;
 }
@@ -24,6 +28,8 @@ export interface StartOptions {
   readonly shutdownGraceMs?: number;
   /** Replaces WhatsApp Web, so that tests need no browser. */
   readonly createSession?: SessionFactory;
+  /** Replaces how often the lock of the data volume is renewed, and when it expires. */
+  readonly lockTimings?: LockTimings;
 }
 
 /** Fails at startup, because otherwise the owner learns of it only when connecting an account. */
@@ -40,9 +46,10 @@ function assertExecutable(path: string): void {
 }
 
 /**
- * Validates the configuration and starts the server.
+ * Validates the configuration, takes the data volume and starts the server.
  *
  * @throws {ConfigurationError} when a variable is missing or invalid
+ * @throws {VolumeInUseError} when another server uses the data volume
  */
 export async function start(
   variables: NodeJS.ProcessEnv,
@@ -53,8 +60,22 @@ export async function start(
   if (options.createSession === undefined) {
     assertExecutable(configuration.chromePath);
   }
+  await prepareDataDirectory(configuration.dataDirectory);
+  let signalLost = (): void => undefined;
+  const volumeLost = new Promise<void>((resolve) => {
+    signalLost = resolve;
+  });
+  const lock = await acquireVolumeLock(
+    configuration.dataDirectory,
+    () => {
+      logger.error("storage.lock_lost");
+      signalLost();
+    },
+    options.lockTimings,
+  );
   const accounts = new AccountManager(
     options.createSession ?? createWebSessionFactory(configuration),
+    new FileAccountStore(configuration.dataDirectory),
     logger,
   );
   const handler = createMcpRequestHandler([registerAccountTools(accounts, logger)], logger);
@@ -66,15 +87,22 @@ export async function start(
     logger,
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? configuration.port, () => {
-      server.off("error", reject);
-      resolve();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(options.port ?? configuration.port, () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
-  });
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
   const { port } = server.address() as AddressInfo;
   logger.info("server.started", { port, environment: configuration.environment });
+  // Accounts connect only once the server answers, so that a failed start leaves no browser.
+  await accounts.restore();
 
   const stop = async (): Promise<void> => {
     const closed = new Promise<void>((resolve) => {
@@ -88,8 +116,9 @@ export async function start(
     server.closeIdleConnections();
     await closed;
     await accounts.stop();
+    await lock.release();
     clearTimeout(forced);
     logger.info("server.stopped");
   };
-  return { port, stop };
+  return { port, volumeLost, stop };
 }

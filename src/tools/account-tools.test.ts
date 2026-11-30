@@ -1,4 +1,7 @@
 import { Buffer } from "node:buffer";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import jsqr from "jsqr";
 import { PNG } from "pngjs";
@@ -23,8 +26,10 @@ describe("account tools", () => {
   let sessions: SessionEvents[];
   let createError: Error | undefined;
   let logs: string;
+  let dataDirectory: string;
 
   beforeEach(async () => {
+    dataDirectory = await mkdtemp(join(tmpdir(), "wa-mcp-tools-"));
     sessions = [];
     createError = undefined;
     logs = "";
@@ -34,7 +39,7 @@ describe("account tools", () => {
         PUBLIC_URL: "http://localhost",
         MCP_ACCESS_TOKEN: TOKEN,
         CHROME_PATH: "/nonexistent/chrome",
-        SESSION_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+        DATA_DIRECTORY: dataDirectory,
       },
       createLogger({
         write: (line: string) => {
@@ -64,6 +69,7 @@ describe("account tools", () => {
   afterEach(async () => {
     await client.close();
     await server.stop();
+    await rm(dataDirectory, { recursive: true, force: true });
   });
 
   async function call(name: string, args: Record<string, unknown> = {}) {

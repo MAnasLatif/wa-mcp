@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging/logger.js";
+import type { AccountStore } from "../storage/account-store.js";
 import type { CloseReason, SessionFactory, WhatsAppSession } from "./session.js";
 
 const MAX_NAME_LENGTH = 60;
@@ -34,6 +35,8 @@ export class AccountError extends Error {
 interface Account {
   readonly id: string;
   readonly name: string;
+  /** Whether the account is connected again after a restart. */
+  connect: boolean;
   status: AccountStatus;
   problem: AccountProblem | undefined;
   qrCode: string | undefined;
@@ -47,14 +50,42 @@ interface Account {
   readonly watchers: Set<() => void>;
 }
 
+/** Close reasons after which connecting again needs the owner, so a restart does not retry. */
+const NEEDS_OWNER: ReadonlySet<AccountProblem> = new Set(["signed_out", "sign_in_expired"]);
+
 export class AccountManager {
   readonly #accounts = new Map<string, Account>();
   readonly #createSession: SessionFactory;
+  readonly #store: AccountStore;
   readonly #logger: Logger;
+  /** The latest write. The store runs writes in order, so this one finishes last. */
+  #saving: Promise<void> = Promise.resolve();
 
-  constructor(createSession: SessionFactory, logger: Logger) {
+  constructor(createSession: SessionFactory, store: AccountStore, logger: Logger) {
     this.#createSession = createSession;
+    this.#store = store;
     this.#logger = logger;
+  }
+
+  /** Reads the stored accounts, and connects again each one that was connected. */
+  async restore(): Promise<void> {
+    const result = await this.#store.load();
+    if (result.kind === "damaged") {
+      // The file name holds only a time, so it is safe to log.
+      this.#logger.error("storage.accounts_damaged", { movedTo: result.movedTo });
+      return;
+    }
+    for (const stored of result.accounts) {
+      this.#accounts.set(stored.id, newAccount(stored.id, stored.name, stored.connect));
+    }
+    this.#logger.info("storage.accounts_restored", { count: result.accounts.length });
+    for (const account of this.#accounts.values()) {
+      if (account.connect) {
+        this.#enqueue(account, async () => this.#open(account)).catch(() =>
+          this.#logger.error("account.restore_failed", { accountId: account.id }),
+        );
+      }
+    }
   }
 
   list(): readonly AccountSummary[] {
@@ -72,20 +103,10 @@ export class AccountManager {
     if (isTaken) {
       throw new AccountError("An account with this name already exists. Choose another name.");
     }
-    const account: Account = {
-      id: `acc_${randomBytes(8).toString("hex")}`,
-      name,
-      status: "disconnected",
-      problem: undefined,
-      qrCode: undefined,
-      qrCodeAt: 0,
-      qrCodeCount: 0,
-      session: undefined,
-      queue: Promise.resolve(),
-      watchers: new Set(),
-    };
+    const account = newAccount(`acc_${randomBytes(8).toString("hex")}`, name, false);
     this.#accounts.set(account.id, account);
     this.#logger.info("account.added", { accountId: account.id });
+    this.#save();
     return summarize(account);
   }
 
@@ -96,12 +117,14 @@ export class AccountManager {
         this.#open(account);
       }
     });
+    this.#setConnect(account, true);
     return summarize(account);
   }
 
   async disconnect(id: string): Promise<AccountSummary> {
     const account = this.#get(id);
     await this.#enqueue(account, () => this.#close(account, undefined));
+    this.#setConnect(account, false);
     return summarize(account);
   }
 
@@ -117,8 +140,17 @@ export class AccountManager {
     return state;
   }
 
+  /**
+   * Closes every account and keeps whether it is connected again after the restart. Waits
+   * for the last write, so that the next server reads the current list.
+   */
   async stop(): Promise<void> {
-    await Promise.all([...this.#accounts.keys()].map((id) => this.disconnect(id)));
+    await Promise.all(
+      [...this.#accounts.values()].map((account) =>
+        this.#enqueue(account, () => this.#close(account, undefined)),
+      ),
+    );
+    await this.#saving;
   }
 
   #get(id: string): Account {
@@ -177,6 +209,28 @@ export class AccountManager {
     }
     account.problem = problem;
     this.#update(account, "disconnected");
+    if (problem !== undefined && NEEDS_OWNER.has(problem)) {
+      this.#setConnect(account, false);
+    }
+  }
+
+  #setConnect(account: Account, connect: boolean): void {
+    if (account.connect !== connect) {
+      account.connect = connect;
+      this.#save();
+    }
+  }
+
+  /** A failed write is reported, and never stops the server or another account. */
+  #save(): void {
+    const accounts = [...this.#accounts.values()].map(({ id, name, connect }) => ({
+      id,
+      name,
+      connect,
+    }));
+    this.#saving = this.#store
+      .save(accounts)
+      .catch(() => this.#logger.error("storage.save_failed"));
   }
 
   #receiveCode(account: Account, code: string): void {
@@ -206,6 +260,22 @@ export class AccountManager {
       notify();
     }
   }
+}
+
+function newAccount(id: string, name: string, connect: boolean): Account {
+  return {
+    id,
+    name,
+    connect,
+    status: "disconnected",
+    problem: undefined,
+    qrCode: undefined,
+    qrCodeAt: 0,
+    qrCodeCount: 0,
+    session: undefined,
+    queue: Promise.resolve(),
+    watchers: new Set(),
+  };
 }
 
 function summarize(account: Account): AccountSummary {

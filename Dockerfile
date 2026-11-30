@@ -23,7 +23,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && printf '#!/bin/sh\nexec nice -n 19 /usr/bin/chromium "$@"\n' > /usr/local/bin/chromium-background \
   && chmod 755 /usr/local/bin/chromium-background \
-  && mkdir /data \
+  && mkdir --mode=700 /data \
   && chown node:node /data
 # With a tenth of a processor, the browser took all of it while loading, and the server
 # missed its health checks for three minutes. A lower priority keeps the server answering.
