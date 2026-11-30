@@ -95,4 +95,4 @@ Restoring from a backup must be tested before the first release. Rolling back th
 
 ## Verification
 
-`pnpm verify` runs the format and lint check, type check, tests and build. Git hooks run part of it before each commit and all of it before each push. Workflows run it on every push to `main`, together with code analysis and a dependency audit.
+`pnpm verify` runs the format and lint check, type check, tests and build. Git hooks run part of it before each commit and all of it before each push. A workflow runs it, together with a dependency audit, on every pull request and every push to `main`. Pull requests from forks run with a read-only token and no secrets. Code analysis runs on every push to `main`.

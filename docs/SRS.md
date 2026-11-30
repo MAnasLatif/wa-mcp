@@ -188,6 +188,7 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D6 | The toolchain is Node.js 26, pnpm, TypeScript 7, Biome, Vitest, Lefthook and commitlint. Biome is used because `typescript-eslint` does not support TypeScript 7. |
 | D7 | Dependency versions are exact, releases younger than seven days are refused, and dependencies may not run install scripts unless listed. |
 | D8 | Configuration comes only from environment variables and is validated at startup. Errors never contain a value. |
-| D9 | Workflows run only on pushes to `main`. |
+| D9 | Replaced by D12. Workflows run only on pushes to `main`. |
 | D10 | Pull requests are merged with a merge commit or rebased, so that each logical commit is kept. |
 | D11 | Security reports go through GitHub private vulnerability reporting. |
+| D12 | The verification workflow runs on pull requests and on pushes to `main`. Pull requests from forks get a read-only token and no secrets, and `pull_request_target` is never used. Code analysis runs only on pushes to `main`. |
