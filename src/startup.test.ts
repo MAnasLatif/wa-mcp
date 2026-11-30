@@ -56,10 +56,12 @@ interface Reply {
 }
 
 /**
- * Uses node:http, because fetch does not allow the Host header to be set. Connects to ::1,
- * because other programs listen on 127.0.0.1 and can hold the same port as the server, which
- * listens on every address.
+ * Servers in these tests listen on 127.0.0.1 itself. On every address, another program that
+ * listens on a loopback address with the same port would receive the requests instead.
  */
+const HOST = "127.0.0.1";
+
+/** Uses node:http, because fetch does not allow the Host header to be set. */
 function send(
   port: number,
   options: { path?: string; method?: string; headers?: Record<string, string>; body?: string } = {},
@@ -67,7 +69,7 @@ function send(
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(
       {
-        host: "::1",
+        host: HOST,
         port,
         agent: false,
         path: options.path ?? "/mcp",
@@ -109,7 +111,11 @@ describe("start", () => {
         return true;
       },
     });
-    const server = await start(variables(overrides), logger, { port, browser: BROWSER });
+    const server = await start(variables(overrides), logger, {
+      port,
+      host: HOST,
+      browser: BROWSER,
+    });
     running.push(server);
     return server;
   }
@@ -120,7 +126,7 @@ describe("start", () => {
       { versionNegotiation: { mode } },
     );
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(`http://localhost:${port}/mcp`), {
+      new StreamableHTTPClientTransport(new URL(`http://${HOST}:${port}/mcp`), {
         requestInit: { headers: { authorization: `Bearer ${token}` } },
       }),
     );
@@ -300,12 +306,13 @@ describe("start", () => {
   it("closes a request that does not finish within the grace period", async () => {
     const server = await start(variables(), createLogger({ write: () => true }), {
       port: 0,
+      host: HOST,
       shutdownGraceMs: 50,
       browser: BROWSER,
     });
     const unfinished = new Promise((resolve) => {
       const outgoing = httpRequest({
-        host: "::1",
+        host: HOST,
         port: server.port,
         path: "/mcp",
         method: "POST",
@@ -343,7 +350,7 @@ describe("start", () => {
   it("rejects a port that is in use", async () => {
     const blocker = createServer();
     blockers.push(blocker);
-    await new Promise<void>((resolve) => blocker.listen(0, resolve));
+    await new Promise<void>((resolve) => blocker.listen(0, HOST, resolve));
     const { port } = blocker.address() as AddressInfo;
 
     const dataDirectory = newDataDirectory();
@@ -366,6 +373,7 @@ describe("start", () => {
     ): Promise<RunningServer> {
       const server = await start(variables({ DATA_DIRECTORY: dataDirectory }), quietLogger, {
         port: 0,
+        host: HOST,
         lockTimings: { renewMs: 20, expiryMs: 200 },
         createSession: (accountId, events) => {
           sessions.created.push(accountId);
