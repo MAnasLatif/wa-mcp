@@ -110,16 +110,21 @@ The `Dockerfile` builds the server in one stage and copies only the compiled cod
 
 The default profile of container runtimes blocks the user namespaces that the sandbox of Chromium needs, and its setuid helper fails without extra capabilities. The image therefore sets `CHROME_SANDBOX=off` (decision D13). Where the host allows user namespaces, `CHROME_SANDBOX=on` restores the sandbox.
 
-Measured with one account before signing in:
+Chromium normally starts a process for every site and several helpers. Without swap, as on Render, that exceeded 512 MB while loading WhatsApp Web and the container was killed. `CHROME_LOW_MEMORY=on` runs Chromium in one process without site isolation (decision D16). The image also starts Chromium at the lowest priority, because with a tenth of a processor it otherwise took all of it, and the server missed its health checks for three minutes.
 
-| Processor | Memory limit | Until the QR code | Highest memory |
+Measured with one account before signing in, 512 MB and no swap:
+
+| Processor | Chromium | Until the QR code | Highest memory of the container |
 |---|---|---|---|
-| 1 | 512 MB | 14 s | 490 MB |
-| 0.1 | 512 MB | 253 s | 447 MB |
+| 1 | default | none, killed for memory | 512 MB |
+| 1 | `CHROME_LOW_MEMORY=on` | 14 s | 446 MB |
+| 0.1 | `CHROME_LOW_MEMORY=on`, lowest priority | 201 s | 435 MB |
+
+With the lowest priority, 2 of 58 health checks took longer than 5 seconds, at most 6 seconds, and the health check of Docker stayed healthy.
 
 ### Render
 
-`render.yaml` describes one web service on the free plan, built from the `Dockerfile` in Singapore, deployed when the checks on `main` pass, and checked at `/healthz`. Render generates `MCP_ACCESS_TOKEN` and `SESSION_ENCRYPTION_KEY`, and provides the public address as `RENDER_EXTERNAL_URL`, which the server uses when `PUBLIC_URL` is not set.
+`render.yaml` describes one web service on the free plan, built from the `Dockerfile` in Singapore, deployed when the checks on `main` pass, and checked at `/healthz`. It sets `CHROME_LOW_MEMORY=on`. Render generates `MCP_ACCESS_TOKEN` and `SESSION_ENCRYPTION_KEY`, and provides the public address as `RENDER_EXTERNAL_URL`, which the server uses when `PUBLIC_URL` is not set.
 
 The free plan has 512 MB of memory, a tenth of a processor, no disk, and 750 hours a month. A free service sleeps after 15 minutes without requests, so the workflow `keep-alive.yml` requests `/healthz` every five minutes (decision D15). One service that never sleeps uses up to 744 hours a month. GitHub can start a scheduled workflow late, and disables it in a public repository after 60 days without activity. Every deployment and restart loses the sessions until session storage exists.
 
