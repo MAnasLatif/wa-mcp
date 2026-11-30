@@ -89,7 +89,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
     const requestId = randomUUID();
     const path = pathOf(request);
     // A path that is not known could contain anything, so it is never logged.
-    const route = path === "/mcp" || path === "/healthz" ? path : "unknown";
+    const route = path === "/mcp" || path === "/health" ? path : "unknown";
     response.setHeader("x-request-id", requestId);
     response.once("close", () => {
       logger.info("http.request", {
@@ -100,7 +100,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
       });
     });
 
-    if (path === "/healthz") {
+    if (path === "/health") {
       serveHealth(request, response);
     } else if (path === "/mcp") {
       serveMcp(request, response).catch(() => {
