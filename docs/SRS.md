@@ -6,7 +6,7 @@ Build an open-source, self-hosted, remote WhatsApp MCP Server using `whatsapp-we
 
 - Anyone can deploy their own server and connect their own WhatsApp accounts.
 - Each deployment has one owner, who may connect many WhatsApp accounts.
-- Each owner provides their own hosting, Vercel Blob store, and secrets. The project hosts no central service and holds no user data.
+- Each owner provides their own server and secrets. The project hosts no central service and holds no user data.
 - The server contains no AI. It exposes WhatsApp as MCP tools, and the connected client provides the intelligence.
 
 Official library: https://wwebjs.dev/
@@ -17,7 +17,6 @@ Official library: https://wwebjs.dev/
 - whatsapp-web.js
 - Official MCP SDK
 - Puppeteer and Chromium
-- Vercel Blob
 - Docker and Docker Compose
 - Streamable HTTP transport
 
@@ -89,17 +88,16 @@ The server acts only on client requests. It must not reply to incoming messages 
 
 Users should never need to access the hosting dashboard or server terminal to authenticate WhatsApp.
 
-## 7. Session Storage in Vercel Blob
+## 7. Session Storage on the Data Volume
 
-- Use RemoteAuth with a private Vercel Blob store.
-- Store all account sessions and necessary account metadata remotely.
-- Automatically back up sessions every five minutes, and also on a clean shutdown.
-- Encrypt sessions before upload.
-- Restore accounts automatically after container restarts, replacements, or server migrations.
-- Keep each account's session separate and secure.
-- A failed backup must not stop the server or affect any other account.
-- Keep backups recoverable. Delete them permanently only when the user removes the account or WhatsApp confirms a logout. A temporary disconnection or conflict must never destroy a usable session.
-- Allow only one running copy of each account at a time, including while a container is being replaced.
+- Keep all account sessions and the necessary account metadata on the data volume that the host mounts into the container. Use no third-party storage.
+- Keep each account's session in its own folder, readable only by the server's user.
+- Restore accounts automatically after the server or the container restarts, and reconnect each account that was connected before.
+- Keep sessions after a container is replaced or the image is updated, as long as the same volume is mounted.
+- Allow a server to move to another host by copying the volume.
+- A failed write must not stop the server or affect any other account.
+- Delete a session only when the user removes the account or WhatsApp confirms a logout. A temporary disconnection or conflict must never destroy a usable session.
+- Allow only one running copy of each account at a time, so only one server may use a volume.
 - Request QR authentication again if WhatsApp revokes a session.
 
 ## 8. Security and Reliability
@@ -128,7 +126,7 @@ Approval outside the AI conversation uses the client's own dialog where supporte
 
 - Package the complete application using Docker.
 - Make deployment easy for anyone, using a small number of settings and one Docker command. Everything after that must be possible through MCP and the secure temporary webpages.
-- Support deployment on any compatible always-on cloud hosting provider.
+- Support deployment on any always-on host that runs Docker, such as Amazon EC2 or Google Compute Engine, with a mounted volume for sessions.
 - Provide a single remote MCP endpoint for all connected accounts.
 - Support concurrent AI client connections.
 - Provide complete configuration, setup, and deployment documentation.
@@ -197,5 +195,7 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D15 | Replaced by D18. On Render's free plan, a scheduled workflow requests `/healthz` every five minutes, so that the service does not sleep. The owner asked for it, as an exception to the rule that CI runs no product jobs. It stops when the secret `RENDER_URL` is removed. |
 | D16 | With 512 MB, Chromium runs in one process without site isolation (`CHROME_LOW_MEMORY=on`), and the image starts it at the lowest priority. Otherwise the container is killed for memory, or misses its health checks. It is less isolated, so it is off by default. |
 | D17 | Replaced by D18. With `KEEP_AWAKE=on`, the server requests its own public health check every five minutes, because GitHub started no scheduled run of the workflow of D15 in two hours and the free service fell asleep. The workflow stays as a second source. |
-| D18 | The project is not deployed on Render, at the owner's request, and nothing requests the server to keep it awake. The owner chose Vercel, which builds the `Dockerfile` with its Container Runtime. |
-| D19 | Sessions are stored in a private Vercel Blob store instead of Cloudflare R2, at the owner's request, because the server runs on Vercel, which provides it. Sessions are still encrypted before upload. The `R2_*` variables are no longer read. |
+| D18 | Replaced by D20. The project is not deployed on Render, at the owner's request, and nothing requests the server to keep it awake. The owner chose Vercel, which builds the `Dockerfile` with its Container Runtime. |
+| D19 | Replaced by D21. Sessions are stored in a private Vercel Blob store instead of Cloudflare R2, at the owner's request, because the server runs on Vercel, which provides it. Sessions are still encrypted before upload. The `R2_*` variables are no longer read. |
+| D20 | The project is not deployed on Vercel, at the owner's request, because its functions stop after a short time without requests and lose every account. The server is a container for any always-on host that runs Docker, such as Amazon EC2 or Google Compute Engine, and is started with Docker Compose. |
+| D21 | Accounts and sessions are kept on the data volume mounted at `DATA_DIRECTORY`, at the owner's request, and no third-party storage is used. Backups of the volume, and encryption of the disk, are left to the host, such as snapshots of an encrypted disk. |

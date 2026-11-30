@@ -24,7 +24,7 @@ flowchart LR
     accounts --> b["Browser, account B"]
     a --> whatsapp["WhatsApp Web"]
     b --> whatsapp
-    storage -->|"Encrypted backups"| blob["Vercel Blob, private store"]
+    storage --> volume["Data volume of the host"]
 ```
 
 ## Parts
@@ -38,7 +38,7 @@ flowchart LR
 | Permissions and confirmation | The only place that decides whether an action may run | Planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting |
-| Session storage | Encrypt, back up, restore and lock sessions | Planned |
+| Session storage | Keep, restore and lock accounts and sessions on the data volume | Planned |
 | Media | Short-lived links and unmodified inline content | Planned |
 | Temporary pages | QR codes, pairing codes and approvals | Planned |
 
@@ -79,24 +79,21 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 | Client to server | Every request is authenticated, and limited to the permissions of that client |
 | Tool input | Validated against a schema before use |
 | WhatsApp to server | Received content is untrusted data, never instructions |
-| Server to R2 | Sessions are encrypted before upload, with a key that R2 never receives |
-| Account to account | Separate browser, profile and storage prefix |
+| Server to host | Sessions sit on the data volume, readable only by the server's user. The host protects the disk |
+| Account to account | Separate browser and profile folder |
 | Approval | Given by the owner outside the conversation, so that a client cannot grant it |
 
 ## Session storage
 
-The design works around four behaviors of RemoteAuth in whatsapp-web.js 1.34.8:
+Sessions stay on the data volume that the host mounts at `DATA_DIRECTORY` (decision D21). No third-party storage is used.
 
-| Library behavior | Design |
-|---|---|
-| Deletes the stored session on several connection states, including conflict | The store keeps recoverable copies, and deletes them only on removal or a confirmed logout |
-| Does not catch a failed periodic backup, which would end the process | The store never rejects a backup. It records the failure and reports it |
-| Reports a session as restored before every file is written, so the browser can open an incomplete one | The restore waits until every file is closed, and checks the result before the browser starts |
-| Makes no backup on shutdown, and the first one only 60 seconds after login | A clean shutdown backs up every session that is ready |
+- whatsapp-web.js `LocalAuth` keeps each account's browser profile in its own folder on the volume, so a session survives a restart without a copy step.
+- A file on the same volume lists the accounts, with their names and whether each should be connected. It is written to a temporary file and renamed, so a crash never leaves half a list.
+- At startup the server reads the list and connects again every account that was connected.
+- Only one server may use a volume. The server takes a lock file at startup and stops when another server holds it.
+- A session folder is deleted only when the owner removes the account or WhatsApp confirms a logout.
 
-Sessions go to a private Vercel Blob store, encrypted before upload. On Vercel the connection to the store provides short-lived OIDC credentials; elsewhere `BLOB_READ_WRITE_TOKEN` is used.
-
-Only one copy of an account may run. Before an account starts, the server takes a lease in the store: creating the lease fails when it exists, and renewing it uses `ifMatch` with its ETag, so a second copy cannot take it. Without the lease it does not start the account.
+Backups are snapshots of the volume or the disk, made by the host. To move a server, stop it, copy the volume, and start the server on the new host.
 
 ## Sending
 
@@ -104,7 +101,7 @@ A send is recorded before it is handed to WhatsApp. If the result is unknown, th
 
 ## Environments
 
-Development, staging and production use separate Blob stores, encryption keys and WhatsApp numbers. `NODE_ENV` names the environment, and production requires HTTPS.
+Development, staging and production use separate volumes, tokens and WhatsApp numbers. `NODE_ENV` names the environment, and production requires HTTPS.
 
 ## Deployment
 
@@ -135,47 +132,17 @@ Measured on a hosted container with 512 MB, no swap and a tenth of a processor, 
 
 One account fits, slowly. Such a host is enough to try the server, not to rely on it. Every restart loses the sessions until session storage exists.
 
-### Vercel
-
-Vercel builds the root `Dockerfile` with the `container` framework preset and runs the image in its Container Runtime, which is in beta (decision D18). Every push to `main` deploys to production. Preview deployments are off.
-
-```mermaid
-flowchart LR
-    push["Push to main"] --> build["Vercel builds the Dockerfile"]
-    build --> deployment["Production deployment"]
-    deployment --> domain["Production domain, public"]
-    deployment --> urls["Deployment URLs and other aliases, behind Vercel Authentication"]
-```
-
-| Setting | Value |
-|---|---|
-| Framework preset | `container` |
-| `NODE_ENV` | `production` |
-| `PORT` | `3000`, because the image runs as `node` and cannot bind the default port 80 |
-| `PUBLIC_URL` | The production domain. The server answers 403 on every other host |
-| `MCP_ACCESS_TOKEN`, `SESSION_ENCRYPTION_KEY` | Sensitive variables. Vercel never shows their values again |
-
-`CHROME_LOW_MEMORY` stays off, because a function on the Hobby plan has 2 GB and one processor. Measured on the first deployment: the build took about two minutes, an MCP client connected in under a second, and the first QR code arrived 8 seconds after connecting.
-
-The runtime runs the image as a function, with these limits:
-
-- An instance stops after about five minutes without requests, and a request lasts at most 300 seconds on Hobby, streams included. Until session storage exists (#11), a stopped instance loses every account.
-- Vercel can run more than one instance. Accounts live in the memory of one instance, so a request that reaches another instance does not see them.
-- A request body can be at most 4.5 MB.
-
-To roll back, promote the previous production deployment in the Vercel dashboard (Instant Rollback) or run `vercel rollback`. A rollback changes the code only. Variables stay as they are, and stored sessions are not touched.
-
 ## Recovery
 
 | Event | Recovery |
 |---|---|
-| Process or container restart | Restore every account from its latest backup |
-| Failed restore | Use the previous recoverable copy, then ask for a new QR code |
+| Process or container restart | Read the account list from the volume, and connect again every account that was connected |
+| Damaged session folder | Ask for a new QR code for that account. Other accounts are not affected |
 | Session revoked by WhatsApp | Ask for a new QR code or pairing code |
-| Lost encryption key | Sessions cannot be restored. Connect every account again |
+| Lost volume | Restore the latest snapshot, or connect every account again |
 | Unfinished send | Report it as unknown, and let the owner check the chat |
 
-Restoring from a backup must be tested before the first release. Rolling back the code does not roll back stored sessions, so a release must be able to read the sessions of the version before it.
+Restoring a snapshot of the volume must be tested before the first release. Rolling back the image does not roll back the volume, so a release must be able to read the files of the version before it.
 
 ## Verification
 

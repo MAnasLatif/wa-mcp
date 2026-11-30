@@ -17,7 +17,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
 3. The owner chooses what this client may do with each account.
 
-## Connect a WhatsApp account (QR code implemented, page, pairing code and backup planned)
+## Connect a WhatsApp account (QR code implemented, page, pairing code and keeping the session planned)
 
 ```mermaid
 sequenceDiagram
@@ -34,7 +34,7 @@ sequenceDiagram
     Client-->>Owner: Show the QR code or the link
     Owner->>WhatsApp: Scan with the phone, or enter a pairing code
     WhatsApp-->>Server: Ready
-    Server->>Server: Encrypt and back up the session
+    Server->>Server: Keep the session on the data volume
     Client->>Server: Check status
     Server-->>Client: Connected
 ```
@@ -77,4 +77,4 @@ The confirmation for other changes is decided in [issue 2](https://github.com/MA
 ## Disconnect or remove an account (planned)
 
 - **Disconnect** stops the account and keeps its session, so that it can reconnect without a QR code.
-- **Remove** needs approval outside the conversation. It logs the account out and deletes its session and backups.
+- **Remove** needs approval outside the conversation. It logs the account out and deletes its session from the volume.
