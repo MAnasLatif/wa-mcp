@@ -48,20 +48,11 @@ describe("toCloseReason", () => {
 
 describe("chromeArguments", () => {
   it("adds nothing by default", () => {
-    expect(chromeArguments({ chromeSandbox: true, chromeLowMemory: false })).toEqual([]);
+    expect(chromeArguments({ chromeSandbox: true })).toEqual([]);
   });
 
   it("turns the sandbox off only when asked", () => {
-    expect(chromeArguments({ chromeSandbox: false, chromeLowMemory: false })).toEqual([
-      "--no-sandbox",
-    ]);
-  });
-
-  it("runs the browser in one process when memory is low", () => {
-    const args = chromeArguments({ chromeSandbox: true, chromeLowMemory: true });
-
-    expect(args).toContain("--single-process");
-    expect(args).not.toContain("--no-sandbox");
+    expect(chromeArguments({ chromeSandbox: false })).toEqual(["--no-sandbox"]);
   });
 });
 
@@ -170,7 +161,6 @@ describe("createWebSessionFactory", () => {
       chromePath: "/nonexistent/chrome",
       dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,
       chromeSandbox: true,
-      chromeLowMemory: false,
     })("acc_test", events);
 
     await expect(session.start()).rejects.toThrow();

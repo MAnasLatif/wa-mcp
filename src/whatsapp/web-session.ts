@@ -17,31 +17,10 @@ export interface WebSessionOptions {
   readonly chromePath: string;
   readonly dataDirectory: string;
   readonly chromeSandbox: boolean;
-  readonly chromeLowMemory: boolean;
 }
 
-/**
- * Chromium normally starts a process for every site and several helpers. With 512 MB and no
- * swap that was killed while loading WhatsApp Web. One process, without site isolation, peaked
- * at 446 MB. It is less isolated, so it is only used when asked for.
- */
-const LOW_MEMORY_ARGUMENTS = [
-  "--single-process",
-  "--no-zygote",
-  "--disable-gpu",
-  "--disable-software-rasterizer",
-  "--disable-features=site-per-process,IsolateOrigins,Translate,MediaRouter",
-  "--renderer-process-limit=1",
-  "--js-flags=--max-old-space-size=192",
-];
-
-export function chromeArguments(
-  options: Pick<WebSessionOptions, "chromeSandbox" | "chromeLowMemory">,
-): string[] {
-  return [
-    ...(options.chromeSandbox ? [] : ["--no-sandbox"]),
-    ...(options.chromeLowMemory ? LOW_MEMORY_ARGUMENTS : []),
-  ];
+export function chromeArguments(options: Pick<WebSessionOptions, "chromeSandbox">): string[] {
+  return options.chromeSandbox ? [] : ["--no-sandbox"];
 }
 
 /** The part of the whatsapp-web.js client that a session uses. */

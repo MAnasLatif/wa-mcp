@@ -14,4 +14,8 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Docker image and Compose file
 - Accounts and sessions kept on the data volume, and connected again after a restart
 
+### Removed
+
+- `CHROME_LOW_MEMORY` and the limits of 512 MB and a tenth of a processor in `compose.yaml`
+
 [Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main
