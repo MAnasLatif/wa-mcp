@@ -1,0 +1,20 @@
+# Blueprint for one web service on Render's free plan, built from the Dockerfile.
+# Render generates the secrets. Copy MCP_ACCESS_TOKEN from the dashboard into your client.
+# Sessions are lost on every restart until session storage exists (issue 11).
+services:
+  - type: web
+    name: wa-mcp
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MCP_ACCESS_TOKEN
+        generateValue: true
+      - key: SESSION_ENCRYPTION_KEY
+        generateValue: true
