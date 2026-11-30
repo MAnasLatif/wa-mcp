@@ -314,6 +314,41 @@ describe("start", () => {
     );
   });
 
+  it("requests its health check while KEEP_AWAKE is on, and stops with the server", async () => {
+    const fetch = vi.fn(async (_url: URL, _init: { signal: AbortSignal }) => ({
+      ok: true,
+      status: 200,
+    }));
+    const server = await start(
+      variables({ KEEP_AWAKE: "on" }),
+      createLogger({ write: () => true }),
+      { port: 0, keepAwake: { intervalMs: 10, fetch } },
+    );
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+
+    await server.stop();
+    const calls = fetch.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fetch).toHaveBeenCalledTimes(calls);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("https://wa.example.com/healthz");
+  });
+
+  it("does not request anything while KEEP_AWAKE is off", async () => {
+    const fetch = vi.fn(async (_url: URL, _init: { signal: AbortSignal }) => ({
+      ok: true,
+      status: 200,
+    }));
+    const server = await start(variables(), createLogger({ write: () => true }), {
+      port: 0,
+      keepAwake: { intervalMs: 10, fetch },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await server.stop();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("rejects an invalid configuration", async () => {
     await expect(run({ MCP_ACCESS_TOKEN: "short" })).rejects.toThrow(ConfigurationError);
   });

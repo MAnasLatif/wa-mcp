@@ -45,6 +45,7 @@ describe("loadConfiguration", () => {
       chromePath: "/usr/bin/chromium",
       chromeSandbox: true,
       chromeLowMemory: false,
+      keepAwake: false,
       dataDirectory: "/data",
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
@@ -114,6 +115,11 @@ describe("loadConfiguration", () => {
     expect(problemsWith({ CHROME_LOW_MEMORY: "yes" })).toEqual([
       "CHROME_LOW_MEMORY must be on or off",
     ]);
+  });
+
+  it("reads KEEP_AWAKE", () => {
+    expect(loadConfiguration({ ...validVariables(), KEEP_AWAKE: "on" }).keepAwake).toBe(true);
+    expect(problemsWith({ KEEP_AWAKE: "true" })).toEqual(["KEEP_AWAKE must be on or off"]);
   });
 
   it("rejects another value of CHROME_SANDBOX", () => {

@@ -5,6 +5,7 @@ import type { SessionFactory } from "./accounts/session.js";
 import { ConfigurationError, loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { createHttpServer } from "./server/http-server.js";
+import { type KeepAwakeOptions, startKeepAwake } from "./server/keep-awake.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
@@ -24,6 +25,8 @@ export interface StartOptions {
   readonly shutdownGraceMs?: number;
   /** Replaces WhatsApp Web, so that tests need no browser. */
   readonly createSession?: SessionFactory;
+  /** Replaces the interval and the requests of KEEP_AWAKE, so that tests stay on this computer. */
+  readonly keepAwake?: KeepAwakeOptions;
 }
 
 /** Fails at startup, because otherwise the owner learns of it only when connecting an account. */
@@ -75,8 +78,12 @@ export async function start(
   });
   const { port } = server.address() as AddressInfo;
   logger.info("server.started", { port, environment: configuration.environment });
+  const stopKeepAwake = configuration.keepAwake
+    ? startKeepAwake(configuration.publicUrl, logger, options.keepAwake)
+    : () => undefined;
 
   const stop = async (): Promise<void> => {
+    stopKeepAwake();
     const closed = new Promise<void>((resolve) => {
       server.close(() => resolve());
     });
