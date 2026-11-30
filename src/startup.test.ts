@@ -207,9 +207,16 @@ describe("start", () => {
 
   it("answers 413 to a request above the size limit", async () => {
     const { port } = await run();
-    const body = JSON.stringify({ ...JSON.parse(INITIALIZE), padding: "x".repeat(1024 * 1024) });
 
-    expect((await send(port, { body })).status).toBe(413);
+    // Only the declared length is sent. With an actual body of that size, the server answers
+    // before reading it, the unread bytes make the connection reset, and the client sometimes
+    // sees ECONNRESET instead of the answer.
+    const reply = await send(port, {
+      headers: { "content-length": String(1024 * 1024 + 1) },
+      body: "",
+    });
+
+    expect(reply.status).toBe(413);
   });
 
   it("answers a malformed body with a client error", async () => {
