@@ -5,13 +5,16 @@ services:
     image: wa-mcp:local
     env_file: .env
     environment:
-      CHROME_PATH: /usr/bin/chromium
+      CHROME_PATH: /usr/local/bin/chromium-background
       DATA_DIRECTORY: /data
+      CHROME_LOW_MEMORY: "on"
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
     volumes:
       - sessions:/data
     mem_limit: 512m
+    # Render has no swap. With swap allowed, a test passes that fails there.
+    memswap_limit: 512m
     cpus: ${CPUS:-0.1}
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

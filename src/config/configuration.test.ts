@@ -44,6 +44,7 @@ describe("loadConfiguration", () => {
       accessToken: ACCESS_TOKEN,
       chromePath: "/usr/bin/chromium",
       chromeSandbox: true,
+      chromeLowMemory: false,
       dataDirectory: "/data",
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
@@ -101,6 +102,18 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration({ ...validVariables(), CHROME_SANDBOX: value }).chromeSandbox).toBe(
       expected,
     );
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("reads CHROME_LOW_MEMORY=%s", (value, expected) => {
+    expect(
+      loadConfiguration({ ...validVariables(), CHROME_LOW_MEMORY: value }).chromeLowMemory,
+    ).toBe(expected);
+    expect(problemsWith({ CHROME_LOW_MEMORY: "yes" })).toEqual([
+      "CHROME_LOW_MEMORY must be on or off",
+    ]);
   });
 
   it("rejects another value of CHROME_SANDBOX", () => {

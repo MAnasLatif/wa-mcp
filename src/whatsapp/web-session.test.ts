@@ -1,7 +1,12 @@
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
-import { createWebSessionFactory, toCloseReason, WebSession } from "./web-session.js";
+import {
+  chromeArguments,
+  createWebSessionFactory,
+  toCloseReason,
+  WebSession,
+} from "./web-session.js";
 
 class FakeBrowser extends EventEmitter {
   readonly kill = vi.fn(() => true);
@@ -34,6 +39,25 @@ describe("toCloseReason", () => {
     [undefined, "connection_lost"],
   ])("turns %s into %s", (reason, expected) => {
     expect(toCloseReason(reason)).toBe(expected);
+  });
+});
+
+describe("chromeArguments", () => {
+  it("adds nothing by default", () => {
+    expect(chromeArguments({ chromeSandbox: true, chromeLowMemory: false })).toEqual([]);
+  });
+
+  it("turns the sandbox off only when asked", () => {
+    expect(chromeArguments({ chromeSandbox: false, chromeLowMemory: false })).toEqual([
+      "--no-sandbox",
+    ]);
+  });
+
+  it("runs the browser in one process when memory is low", () => {
+    const args = chromeArguments({ chromeSandbox: true, chromeLowMemory: true });
+
+    expect(args).toContain("--single-process");
+    expect(args).not.toContain("--no-sandbox");
   });
 });
 
@@ -142,6 +166,7 @@ describe("createWebSessionFactory", () => {
       chromePath: "/nonexistent/chrome",
       dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,
       chromeSandbox: true,
+      chromeLowMemory: false,
     })("acc_test", events);
 
     await expect(session.start()).rejects.toThrow();

@@ -21,12 +21,16 @@ FROM ${NODE_IMAGE} AS runtime
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends chromium tini \
   && rm -rf /var/lib/apt/lists/* \
+  && printf '#!/bin/sh\nexec nice -n 19 /usr/bin/chromium "$@"\n' > /usr/local/bin/chromium-background \
+  && chmod 755 /usr/local/bin/chromium-background \
   && mkdir /data \
   && chown node:node /data
+# With a tenth of a processor, the browser took all of it while loading, and the server
+# missed its health checks for three minutes. A lower priority keeps the server answering.
 # The default profile of container runtimes blocks the namespaces that the sandbox of
 # Chromium needs. Set CHROME_SANDBOX=on where the host allows them. See decision D13.
 ENV NODE_ENV=production \
-  CHROME_PATH=/usr/bin/chromium \
+  CHROME_PATH=/usr/local/bin/chromium-background \
   CHROME_SANDBOX=off \
   DATA_DIRECTORY=/data \
   PORT=3000
@@ -36,7 +40,8 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+# Starting Node.js for the check takes seconds with a tenth of a processor.
+HEALTHCHECK --interval=30s --timeout=15s --start-period=30s --retries=3 \
   CMD ["node", "--eval", "fetch(`http://127.0.0.1:${process.env.PORT}/healthz`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "dist/main.js"]
