@@ -1,0 +1,26 @@
+{
+  "name": "wa-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Open-source, self-hosted MCP server for managing multiple WhatsApp accounts from any MCP client",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MAnasLatif/wa-mcp.git"
+  },
+  "bugs": "https://github.com/MAnasLatif/wa-mcp/issues",
+  "homepage": "https://github.com/MAnasLatif/wa-mcp#readme",
+  "engines": {
+    "node": ">=26.0.0 <27"
+  },
+  "packageManager": "pnpm@12.22.0",
+  "scripts": {
+    "format": "biome check --write .",
+    "lint": "biome check --error-on-warnings .",
+    "verify": "pnpm lint"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8"
+  }
+}

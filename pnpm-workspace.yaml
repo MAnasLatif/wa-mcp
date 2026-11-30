@@ -1,0 +1,10 @@
+# Exact versions only, so that every install is reproducible.
+savePrefix: ""
+
+# Wait a week before accepting a new release, because most malicious
+# releases are found and removed within days.
+minimumReleaseAge: 10080
+
+# No dependency may run an install script unless it is listed as true.
+allowBuilds:
+  lefthook: false
