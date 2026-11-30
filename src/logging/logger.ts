@@ -11,6 +11,19 @@ export interface Logger {
   error(event: string, fields?: LogFields): void;
 }
 
+const ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
+
+/**
+ * Describes an error by its class only. Messages of the browser and of WhatsApp Web can contain
+ * phone numbers or message content, so they are never logged.
+ */
+export function errorFields(error: unknown): LogFields {
+  if (error instanceof Error) {
+    return { errorName: ERROR_NAME.test(error.name) ? error.name : "Error" };
+  }
+  return { errorType: error === null ? "null" : typeof error };
+}
+
 export function createLogger(output: Pick<Writable, "write">): Logger {
   const write = (level: string, event: string, fields: LogFields = {}) => {
     output.write(

@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { createLogger } from "./logger.js";
+import { createLogger, errorFields } from "./logger.js";
+
+describe("errorFields", () => {
+  it("names the class of an error and never its message", () => {
+    class TargetCloseError extends Error {
+      override readonly name = "TargetCloseError";
+    }
+
+    expect(errorFields(new TargetCloseError("chat with +15550100"))).toEqual({
+      errorName: "TargetCloseError",
+    });
+    expect(errorFields(new TypeError("private"))).toEqual({ errorName: "TypeError" });
+  });
+
+  it("does not trust a name that could carry data", () => {
+    const error = new Error("private");
+    error.name = "Error for +15550100";
+
+    expect(errorFields(error)).toEqual({ errorName: "Error" });
+  });
+
+  it("gives only the type of anything else", () => {
+    expect(errorFields("auth timeout")).toEqual({ errorType: "string" });
+    expect(errorFields(null)).toEqual({ errorType: "null" });
+    expect(errorFields(undefined)).toEqual({ errorType: "undefined" });
+  });
+});
 
 describe("createLogger", () => {
   it("writes one line of JSON for each event", () => {
