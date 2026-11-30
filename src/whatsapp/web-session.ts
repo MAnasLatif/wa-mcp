@@ -32,7 +32,8 @@ export interface WebSessionTimeouts {
   readonly closeMs: number;
 }
 
-const DEFAULT_TIMEOUTS: WebSessionTimeouts = { openMs: 60_000, closeMs: 10_000 };
+/** Together with the grace period for requests, closing stays under the 10 seconds that Docker allows. */
+export const DEFAULT_TIMEOUTS: WebSessionTimeouts = { openMs: 2_000, closeMs: 3_000 };
 
 /** Translates the reasons of whatsapp-web.js, which mixes connection states and sentences. */
 export function toCloseReason(reason: unknown): CloseReason {

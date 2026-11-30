@@ -5,7 +5,8 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfigurationError } from "./config/configuration.js";
 import { createLogger } from "./logging/logger.js";
-import { type RunningServer, start } from "./startup.js";
+import { type RunningServer, SHUTDOWN_GRACE_MS, start } from "./startup.js";
+import { DEFAULT_TIMEOUTS } from "./whatsapp/web-session.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
 const INITIALIZE = JSON.stringify({
@@ -24,7 +25,7 @@ function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     NODE_ENV: "development",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
-    CHROME_PATH: "/nonexistent/chrome",
+    CHROME_PATH: process.execPath,
     R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
     R2_BUCKET: "wa-sessions",
     R2_ACCESS_KEY_ID: "example-access-key-id",
@@ -296,6 +297,21 @@ describe("start", () => {
 
     expect(await unfinished).toBeInstanceOf(Error);
     await stopped;
+  });
+
+  it.each(["/nonexistent/chrome", "/tmp", "/etc/hosts"])(
+    "rejects a browser path that is not an executable file: %s",
+    async (path) => {
+      await expect(run({ CHROME_PATH: path })).rejects.toThrow(
+        "CHROME_PATH must point to an executable file",
+      );
+    },
+  );
+
+  it("closes everything within the 10 seconds that Docker allows", () => {
+    expect(SHUTDOWN_GRACE_MS + DEFAULT_TIMEOUTS.openMs + DEFAULT_TIMEOUTS.closeMs).toBeLessThan(
+      10_000,
+    );
   });
 
   it("rejects an invalid configuration", async () => {

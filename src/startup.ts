@@ -1,14 +1,15 @@
+import { accessSync, constants, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
-import { loadConfiguration } from "./config/configuration.js";
+import { ConfigurationError, loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
 
-const SHUTDOWN_GRACE_MS = 10_000;
+export const SHUTDOWN_GRACE_MS = 3_000;
 
 export interface RunningServer {
   readonly port: number;
@@ -25,6 +26,19 @@ export interface StartOptions {
   readonly createSession?: SessionFactory;
 }
 
+/** Fails at startup, because otherwise the owner learns of it only when connecting an account. */
+function assertExecutable(path: string): void {
+  try {
+    accessSync(path, constants.X_OK);
+    if (statSync(path).isFile()) {
+      return;
+    }
+  } catch {
+    // Reported below.
+  }
+  throw new ConfigurationError(["CHROME_PATH must point to an executable file"]);
+}
+
 /**
  * Validates the configuration and starts the server.
  *
@@ -36,6 +50,9 @@ export async function start(
   options: StartOptions = {},
 ): Promise<RunningServer> {
   const configuration = loadConfiguration(variables);
+  if (options.createSession === undefined) {
+    assertExecutable(configuration.chromePath);
+  }
   const accounts = new AccountManager(
     options.createSession ?? createWebSessionFactory(configuration),
     logger,
