@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 import { z } from "zod";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -51,8 +51,6 @@ const environmentSchema = z.object({
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
-  CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
-  CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
   DATA_DIRECTORY: z
     .string()
     .default(".wwebjs_auth")
@@ -69,9 +67,6 @@ export interface Configuration {
   readonly port: number;
   readonly publicUrl: URL;
   readonly accessToken: string;
-  readonly chromePath: string;
-  /** Off where the host blocks the namespaces that the sandbox of Chromium needs, as in most containers. */
-  readonly chromeSandbox: boolean;
   /** The mounted volume that holds the accounts and their sessions. */
   readonly dataDirectory: string;
 }
@@ -127,8 +122,6 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
-    chromePath: parsed.CHROME_PATH,
-    chromeSandbox: parsed.CHROME_SANDBOX === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
   };
 }

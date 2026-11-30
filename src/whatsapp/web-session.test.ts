@@ -48,11 +48,11 @@ describe("toCloseReason", () => {
 
 describe("chromeArguments", () => {
   it("adds nothing by default", () => {
-    expect(chromeArguments({ chromeSandbox: true })).toEqual([]);
+    expect(chromeArguments({ sandbox: true })).toEqual([]);
   });
 
   it("turns the sandbox off only when asked", () => {
-    expect(chromeArguments({ chromeSandbox: false })).toEqual(["--no-sandbox"]);
+    expect(chromeArguments({ sandbox: false })).toEqual(["--no-sandbox"]);
   });
 });
 
@@ -158,9 +158,9 @@ describe("createWebSessionFactory", () => {
   it("fails to start without a browser, and can still be stopped", async () => {
     const events = { onQrCode: vi.fn(), onSigningIn: vi.fn(), onReady: vi.fn(), onClosed: vi.fn() };
     const session = createWebSessionFactory({
-      chromePath: "/nonexistent/chrome",
+      path: "/nonexistent/chrome",
       dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,
-      chromeSandbox: true,
+      sandbox: true,
     })("acc_test", events);
 
     await expect(session.start()).rejects.toThrow();

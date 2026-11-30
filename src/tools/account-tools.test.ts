@@ -38,7 +38,6 @@ describe("account tools", () => {
         NODE_ENV: "development",
         PUBLIC_URL: "http://localhost",
         MCP_ACCESS_TOKEN: TOKEN,
-        CHROME_PATH: "/nonexistent/chrome",
         DATA_DIRECTORY: dataDirectory,
       },
       createLogger({

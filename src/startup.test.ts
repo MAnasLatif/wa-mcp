@@ -39,13 +39,15 @@ function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     NODE_ENV: "development",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
-    CHROME_PATH: process.execPath,
     DATA_DIRECTORY: newDataDirectory(),
     ...overrides,
   };
 }
 
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+
+/** Any executable file will do, because these tests never start a session. */
+const BROWSER = { path: process.execPath, sandbox: false };
 
 interface Reply {
   readonly status: number;
@@ -107,7 +109,7 @@ describe("start", () => {
         return true;
       },
     });
-    const server = await start(variables(overrides), logger, { port });
+    const server = await start(variables(overrides), logger, { port, browser: BROWSER });
     running.push(server);
     return server;
   }
@@ -299,6 +301,7 @@ describe("start", () => {
     const server = await start(variables(), createLogger({ write: () => true }), {
       port: 0,
       shutdownGraceMs: 50,
+      browser: BROWSER,
     });
     const unfinished = new Promise((resolve) => {
       const outgoing = httpRequest({
@@ -322,19 +325,15 @@ describe("start", () => {
     await stopped;
   });
 
-  it.each(["/nonexistent/chrome", "/tmp", "/etc/hosts"])(
-    "rejects a browser path that is not an executable file: %s",
-    async (path) => {
-      await expect(run({ CHROME_PATH: path })).rejects.toThrow(
-        "CHROME_PATH must point to an executable file",
-      );
-    },
-  );
-
   it("closes everything within the 10 seconds that Docker allows", () => {
     expect(SHUTDOWN_GRACE_MS + DEFAULT_TIMEOUTS.openMs + DEFAULT_TIMEOUTS.closeMs).toBeLessThan(
       10_000,
     );
+  });
+
+  it("logs whether the browser sandbox is on", async () => {
+    await run();
+    expect(logs).toContain('"level":"warn","event":"browser.sandbox","sandbox":"off"');
   });
 
   it("rejects an invalid configuration", async () => {
