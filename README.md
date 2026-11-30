@@ -27,7 +27,8 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 | WhatsApp | whatsapp-web.js with Google Chrome or Chromium |
 | Configuration | Zod |
 | Checks | Biome, Vitest, Lefthook and commitlint |
-| Planned | Cloudflare R2 and Docker |
+| Packaging | Docker with Debian's Chromium |
+| Planned | Cloudflare R2 |
 
 ## Structure
 
@@ -75,6 +76,16 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_connect_account` | Connects an account |
 | `wa_get_sign_in_code` | Returns the QR code as an image |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
+
+## Run with Docker
+
+You need Docker. Fill in `.env` as above, then start the image with the limits of Render's free plan:
+
+```bash
+docker compose up --detach --build
+```
+
+The image brings its own Chromium, so `CHROME_PATH` and `DATA_DIRECTORY` from `.env` are replaced. To try it with a full processor, run `CPUS=1 docker compose up --detach`. With a tenth of a processor, the first QR code takes about four minutes. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
 
 ## Commands
 

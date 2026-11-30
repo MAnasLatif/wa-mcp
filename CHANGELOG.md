@@ -11,5 +11,6 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Validation of the configuration at startup
 - MCP endpoint over Streamable HTTP, with an access token
 - Several WhatsApp accounts, each with its own browser, that sign in with a QR code
+- Docker image and Compose file
 
 [Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main
