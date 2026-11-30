@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -58,6 +59,11 @@ const environmentSchema = z.object({
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9_-]{32,256}$/, "must be 32 to 256 letters, digits, hyphens or underscores"),
+  CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
+  DATA_DIRECTORY: z
+    .string()
+    .default(".wwebjs_auth")
+    .transform((path) => resolve(path)),
   R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 hexadecimal characters"),
   R2_BUCKET: z
     .string()
@@ -77,6 +83,8 @@ export interface Configuration {
   readonly port: number;
   readonly publicUrl: URL;
   readonly accessToken: string;
+  readonly chromePath: string;
+  readonly dataDirectory: string;
   readonly r2: {
     readonly accountId: string;
     readonly bucket: string;
@@ -137,6 +145,8 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
+    chromePath: parsed.CHROME_PATH,
+    dataDirectory: parsed.DATA_DIRECTORY,
     r2: {
       accountId: parsed.R2_ACCOUNT_ID,
       bucket: parsed.R2_BUCKET,

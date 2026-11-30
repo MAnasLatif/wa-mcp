@@ -1,0 +1,224 @@
+import { randomBytes } from "node:crypto";
+import type { Logger } from "../logging/logger.js";
+import type { CloseReason, SessionFactory, WhatsAppSession } from "./session.js";
+
+const MAX_NAME_LENGTH = 60;
+
+export type AccountStatus =
+  | "disconnected"
+  | "starting"
+  | "waiting_for_sign_in"
+  | "signing_in"
+  | "connected";
+
+export type AccountProblem = CloseReason | "start_failed";
+
+export interface AccountSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly status: AccountStatus;
+  readonly problem?: AccountProblem;
+}
+
+export type SignInState =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "connected" }
+  | { readonly kind: "pending" }
+  | { readonly kind: "disconnected"; readonly problem?: AccountProblem };
+
+/** A problem that the caller can solve. Its message is safe to show. */
+export class AccountError extends Error {
+  override readonly name = "AccountError";
+}
+
+interface Account {
+  readonly id: string;
+  readonly name: string;
+  status: AccountStatus;
+  problem: AccountProblem | undefined;
+  qrCode: string | undefined;
+  session: WhatsAppSession | undefined;
+  /** Runs connecting and disconnecting one after another, so that no browser is left behind. */
+  queue: Promise<void>;
+  readonly watchers: Set<() => void>;
+}
+
+export class AccountManager {
+  readonly #accounts = new Map<string, Account>();
+  readonly #createSession: SessionFactory;
+  readonly #logger: Logger;
+
+  constructor(createSession: SessionFactory, logger: Logger) {
+    this.#createSession = createSession;
+    this.#logger = logger;
+  }
+
+  list(): readonly AccountSummary[] {
+    return [...this.#accounts.values()].map(summarize);
+  }
+
+  add(requestedName: string): AccountSummary {
+    const name = requestedName.trim().replace(/\s+/g, " ");
+    if (name === "" || name.length > MAX_NAME_LENGTH) {
+      throw new AccountError(`The name must have 1 to ${MAX_NAME_LENGTH} characters.`);
+    }
+    const isTaken = [...this.#accounts.values()].some(
+      (account) => account.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (isTaken) {
+      throw new AccountError("An account with this name already exists. Choose another name.");
+    }
+    const account: Account = {
+      id: `acc_${randomBytes(8).toString("hex")}`,
+      name,
+      status: "disconnected",
+      problem: undefined,
+      qrCode: undefined,
+      session: undefined,
+      queue: Promise.resolve(),
+      watchers: new Set(),
+    };
+    this.#accounts.set(account.id, account);
+    this.#logger.info("account.added", { accountId: account.id });
+    return summarize(account);
+  }
+
+  async connect(id: string): Promise<AccountSummary> {
+    const account = this.#get(id);
+    await this.#enqueue(account, async () => {
+      if (account.session === undefined) {
+        this.#open(account);
+      }
+    });
+    return summarize(account);
+  }
+
+  async disconnect(id: string): Promise<AccountSummary> {
+    const account = this.#get(id);
+    await this.#enqueue(account, () => this.#close(account, undefined));
+    return summarize(account);
+  }
+
+  /** Waits for something that the owner can act on, but never longer than the given time. */
+  async waitForSignIn(id: string, timeoutMs: number, signal?: AbortSignal): Promise<SignInState> {
+    const account = this.#get(id);
+    const deadline = Date.now() + timeoutMs;
+    let state = signInState(account);
+    while (state.kind === "pending" && Date.now() < deadline && !signal?.aborted) {
+      await waitForChange(account, deadline - Date.now(), signal);
+      state = signInState(account);
+    }
+    return state;
+  }
+
+  async stop(): Promise<void> {
+    await Promise.all([...this.#accounts.keys()].map((id) => this.disconnect(id)));
+  }
+
+  #get(id: string): Account {
+    const account = this.#accounts.get(id);
+    if (account === undefined) {
+      throw new AccountError("There is no account with this ID. List the accounts to see the IDs.");
+    }
+    return account;
+  }
+
+  #enqueue(account: Account, task: () => Promise<void>): Promise<void> {
+    const result = account.queue.then(task);
+    account.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  #open(account: Account): void {
+    // Events of an earlier session can still arrive, and must not change the account.
+    const ifCurrent = (change: () => void) => {
+      if (account.session === session) {
+        change();
+      }
+    };
+    const closeLater = (problem: AccountProblem) =>
+      ifCurrent(() => {
+        this.#enqueue(account, async () => {
+          if (account.session === session) {
+            await this.#close(account, problem);
+          }
+        }).catch(() => this.#logger.error("account.close_failed", { accountId: account.id }));
+      });
+
+    const session: WhatsAppSession = this.#createSession(account.id, {
+      onQrCode: (code) => ifCurrent(() => this.#update(account, "waiting_for_sign_in", code)),
+      onSigningIn: () => ifCurrent(() => this.#update(account, "signing_in")),
+      onReady: () => ifCurrent(() => this.#update(account, "connected")),
+      onClosed: closeLater,
+    });
+    account.session = session;
+    account.problem = undefined;
+    this.#update(account, "starting");
+    session.start().catch(() => closeLater("start_failed"));
+  }
+
+  async #close(account: Account, problem: AccountProblem | undefined): Promise<void> {
+    const { session } = account;
+    if (session === undefined) {
+      return;
+    }
+    account.session = undefined;
+    try {
+      await session.stop();
+    } catch {
+      this.#logger.error("account.stop_failed", { accountId: account.id });
+    }
+    account.problem = problem;
+    this.#update(account, "disconnected");
+  }
+
+  #update(account: Account, status: AccountStatus, qrCode?: string): void {
+    account.status = status;
+    account.qrCode = qrCode;
+    this.#logger.info("account.status", {
+      accountId: account.id,
+      status,
+      ...(account.problem === undefined ? {} : { problem: account.problem }),
+    });
+    for (const notify of [...account.watchers]) {
+      notify();
+    }
+  }
+}
+
+function summarize(account: Account): AccountSummary {
+  const { id, name, status, problem } = account;
+  return { id, name, status, ...(problem === undefined ? {} : { problem }) };
+}
+
+function signInState(account: Account): SignInState {
+  switch (account.status) {
+    case "connected":
+      return { kind: "connected" };
+    case "disconnected":
+      return {
+        kind: "disconnected",
+        ...(account.problem === undefined ? {} : { problem: account.problem }),
+      };
+    case "waiting_for_sign_in":
+      return account.qrCode === undefined
+        ? { kind: "pending" }
+        : { kind: "code", code: account.qrCode };
+    default:
+      return { kind: "pending" };
+  }
+}
+
+function waitForChange(account: Account, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      account.watchers.delete(finish);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    account.watchers.add(finish);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}

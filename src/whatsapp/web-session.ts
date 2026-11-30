@@ -1,0 +1,138 @@
+import type { EventEmitter } from "node:events";
+import whatsapp from "whatsapp-web.js";
+import type {
+  CloseReason,
+  SessionEvents,
+  SessionFactory,
+  WhatsAppSession,
+} from "../accounts/session.js";
+
+/** Stops offering codes after a few minutes, so that a forgotten sign-in does not keep a browser open. */
+const MAX_QR_CODES = 10;
+
+export interface WebSessionOptions {
+  readonly chromePath: string;
+  readonly dataDirectory: string;
+}
+
+/** The part of the whatsapp-web.js client that a session uses. */
+export interface WebClient extends Pick<EventEmitter, "on"> {
+  initialize(): Promise<void>;
+  destroy(): Promise<void>;
+  readonly pupBrowser?: WebBrowser | undefined;
+}
+
+interface WebBrowser {
+  once(event: "disconnected", listener: () => void): unknown;
+  process(): { kill(signal: "SIGKILL"): boolean } | null;
+}
+
+export interface WebSessionTimeouts {
+  readonly openMs: number;
+  readonly closeMs: number;
+}
+
+const DEFAULT_TIMEOUTS: WebSessionTimeouts = { openMs: 60_000, closeMs: 10_000 };
+
+/** Translates the reasons of whatsapp-web.js, which mixes connection states and sentences. */
+export function toCloseReason(reason: unknown): CloseReason {
+  switch (reason) {
+    case "LOGOUT":
+    case "UNPAIRED":
+    case "UNPAIRED_IDLE":
+      return "signed_out";
+    case "Max qrcode retries reached":
+      return "sign_in_expired";
+    case "CONFLICT":
+      return "conflict";
+    default:
+      return "connection_lost";
+  }
+}
+
+export class WebSession implements WhatsAppSession {
+  readonly #client: WebClient;
+  readonly #timeouts: WebSessionTimeouts;
+  readonly #events: SessionEvents;
+  #isStopped = false;
+  #starting: Promise<void> | undefined;
+
+  constructor(client: WebClient, events: SessionEvents, timeouts = DEFAULT_TIMEOUTS) {
+    this.#client = client;
+    this.#timeouts = timeouts;
+    this.#events = events;
+    client.on("qr", events.onQrCode);
+    client.on("authenticated", events.onSigningIn);
+    client.on("ready", events.onReady);
+    client.on("auth_failure", () => events.onClosed("signed_out"));
+    client.on("disconnected", (reason) => events.onClosed(toCloseReason(reason)));
+  }
+
+  async start(): Promise<void> {
+    this.#starting = this.#client.initialize();
+    await this.#starting;
+    this.#client.pupBrowser?.once("disconnected", () => {
+      if (!this.#isStopped) {
+        this.#events.onClosed("connection_lost");
+      }
+    });
+  }
+
+  async stop(): Promise<void> {
+    if (this.#isStopped) {
+      return;
+    }
+    this.#isStopped = true;
+    // The browser can appear at any moment while starting, so wait before closing it.
+    await settleWithin(this.#starting ?? Promise.resolve(), this.#timeouts.openMs, () =>
+      this.#client.destroy(),
+    );
+    const closed = await settleWithin(this.#client.destroy(), this.#timeouts.closeMs);
+    if (!closed) {
+      this.#client.pupBrowser?.process()?.kill("SIGKILL");
+    }
+  }
+}
+
+/** Reports whether the work finished in time. How it finished does not matter for closing. */
+async function settleWithin(
+  work: Promise<unknown>,
+  timeoutMs: number,
+  onStart?: () => Promise<void>,
+): Promise<boolean> {
+  onStart?.().catch(() => undefined);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const settled = work.then(
+    () => true,
+    () => true,
+  );
+  const isSettled = await Promise.race([settled, timeout]);
+  clearTimeout(timer);
+  return isSettled;
+}
+
+export function createWebSessionFactory(options: WebSessionOptions): SessionFactory {
+  return (accountId, events) =>
+    new WebSession(
+      new whatsapp.Client({
+        authStrategy: new whatsapp.LocalAuth({
+          clientId: accountId,
+          dataPath: options.dataDirectory,
+        }),
+        puppeteer: {
+          executablePath: options.chromePath,
+          headless: true,
+          // The server closes its browsers itself, after finishing the requests in progress.
+          handleSIGINT: false,
+          handleSIGTERM: false,
+          handleSIGHUP: false,
+        },
+        qrMaxRetries: MAX_QR_CODES,
+        webVersionCache: { type: "none" },
+      }),
+      events,
+    );
+}

@@ -2,7 +2,7 @@
 
 The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Implemented:** starting the server, and connecting a client with a token. **Planned:** every other journey.
+**Implemented:** starting the server, connecting a client with a token, and signing in to WhatsApp with a QR code. **Planned:** every other journey.
 
 ## Start the server (implemented)
 
@@ -17,7 +17,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
 3. The owner chooses what this client may do with each account.
 
-## Connect a WhatsApp account (planned)
+## Connect a WhatsApp account (QR code implemented, page, pairing code and backup planned)
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +39,7 @@ sequenceDiagram
     Server-->>Client: Connected
 ```
 
-If the code expires, the client asks for a new one. The owner never needs the hosting dashboard or a terminal.
+If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
 ## Read (planned)
 

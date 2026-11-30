@@ -8,3 +8,17 @@ minimumReleaseAge: 10080
 # No dependency may run an install script unless it is listed as true.
 allowBuilds:
   lefthook: false
+  # Downloads a browser. The server uses the one named by CHROME_PATH.
+  puppeteer: false
+
+# whatsapp-web.js depends on older releases with known vulnerabilities.
+overrides:
+  basic-ftp: 6.2.6
+  chromium-bidi>zod: 4.6.7
+
+# No fixed release of extract-zip exists. It only unpacks a browser that Puppeteer
+# downloads, and this server never downloads one. Remove when a fix is published.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-jmr9-qjv8-65gv
+    - GHSA-7pqw-9j4j-h8q3

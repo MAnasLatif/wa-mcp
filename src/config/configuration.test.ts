@@ -11,6 +11,8 @@ function validVariables(): NodeJS.ProcessEnv {
     PORT: "8080",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: ACCESS_TOKEN,
+    CHROME_PATH: "/usr/bin/chromium",
+    DATA_DIRECTORY: "/data",
     R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
     R2_BUCKET: "wa-sessions",
     R2_ACCESS_KEY_ID: "example-access-key-id",
@@ -40,6 +42,8 @@ describe("loadConfiguration", () => {
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
+      chromePath: "/usr/bin/chromium",
+      dataDirectory: "/data",
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
         bucket: "wa-sessions",
@@ -57,6 +61,17 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables).port).toBe(3000);
   });
 
+  it("uses a folder in the working directory when DATA_DIRECTORY is not set", () => {
+    const variables = validVariables();
+    delete variables["DATA_DIRECTORY"];
+
+    expect(loadConfiguration(variables).dataDirectory).toBe(`${process.cwd()}/.wwebjs_auth`);
+  });
+
+  it.each(["chromium", "./chromium", "bin/chromium"])("rejects browser path %s", (path) => {
+    expect(problemsWith({ CHROME_PATH: path })).toEqual(["CHROME_PATH must be an absolute path"]);
+  });
+
   it("ignores surrounding spaces", () => {
     expect(problemsWith({ R2_BUCKET: "  wa-sessions  " })).toEqual([]);
   });
@@ -65,6 +80,7 @@ describe("loadConfiguration", () => {
     "NODE_ENV",
     "PUBLIC_URL",
     "MCP_ACCESS_TOKEN",
+    "CHROME_PATH",
     "R2_ACCOUNT_ID",
     "R2_BUCKET",
     "R2_ACCESS_KEY_ID",
@@ -161,6 +177,7 @@ describe("loadConfiguration", () => {
   it("never includes a value in the error", () => {
     const secrets = {
       MCP_ACCESS_TOKEN: "leaked-token",
+      CHROME_PATH: "leaked-path",
       PUBLIC_URL: "https://user:leaked-password@wa.example.com",
       R2_ACCOUNT_ID: "leaked-account-id",
       R2_ACCESS_KEY_ID: "leaked access key",

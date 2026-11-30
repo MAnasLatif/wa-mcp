@@ -24,6 +24,7 @@ function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     NODE_ENV: "development",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
+    CHROME_PATH: "/nonexistent/chrome",
     R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
     R2_BUCKET: "wa-sessions",
     R2_ACCESS_KEY_ID: "example-access-key-id",
