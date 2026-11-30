@@ -28,7 +28,7 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 | Configuration | Zod |
 | Checks | Biome, Vitest, Lefthook and commitlint |
 | Packaging | Docker with Debian's Chromium |
-| Planned | Cloudflare R2 |
+| Planned | Vercel Blob |
 
 ## Structure
 

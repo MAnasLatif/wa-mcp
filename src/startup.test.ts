@@ -26,10 +26,6 @@ function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
     CHROME_PATH: process.execPath,
-    R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-    R2_BUCKET: "wa-sessions",
-    R2_ACCESS_KEY_ID: "example-access-key-id",
-    R2_SECRET_ACCESS_KEY: "example-secret-access-key",
     SESSION_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     ...overrides,
   };
@@ -211,9 +207,16 @@ describe("start", () => {
 
   it("answers 413 to a request above the size limit", async () => {
     const { port } = await run();
-    const body = JSON.stringify({ ...JSON.parse(INITIALIZE), padding: "x".repeat(1024 * 1024) });
 
-    expect((await send(port, { body })).status).toBe(413);
+    // Only the declared length is sent. With an actual body of that size, the server answers
+    // before reading it, the unread bytes make the connection reset, and the client sometimes
+    // sees ECONNRESET instead of the answer.
+    const reply = await send(port, {
+      headers: { "content-length": String(1024 * 1024 + 1) },
+      body: "",
+    });
+
+    expect(reply.status).toBe(413);
   });
 
   it("answers a malformed body with a client error", async () => {

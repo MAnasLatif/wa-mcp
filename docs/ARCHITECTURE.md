@@ -24,7 +24,7 @@ flowchart LR
     accounts --> b["Browser, account B"]
     a --> whatsapp["WhatsApp Web"]
     b --> whatsapp
-    storage -->|"Encrypted backups"| r2["Cloudflare R2"]
+    storage -->|"Encrypted backups"| blob["Vercel Blob, private store"]
 ```
 
 ## Parts
@@ -94,7 +94,9 @@ The design works around four behaviors of RemoteAuth in whatsapp-web.js 1.34.8:
 | Reports a session as restored before every file is written, so the browser can open an incomplete one | The restore waits until every file is closed, and checks the result before the browser starts |
 | Makes no backup on shutdown, and the first one only 60 seconds after login | A clean shutdown backs up every session that is ready |
 
-Only one copy of an account may run. Before an account starts, the server takes a lease in R2 with a conditional write, which R2 evaluates atomically. Without the lease it does not start the account.
+Sessions go to a private Vercel Blob store, encrypted before upload. On Vercel the connection to the store provides short-lived OIDC credentials; elsewhere `BLOB_READ_WRITE_TOKEN` is used.
+
+Only one copy of an account may run. Before an account starts, the server takes a lease in the store: creating the lease fails when it exists, and renewing it uses `ifMatch` with its ETag, so a second copy cannot take it. Without the lease it does not start the account.
 
 ## Sending
 
@@ -102,7 +104,7 @@ A send is recorded before it is handed to WhatsApp. If the result is unknown, th
 
 ## Environments
 
-Development, staging and production use separate R2 buckets, encryption keys and WhatsApp numbers. `NODE_ENV` names the environment, and production requires HTTPS.
+Development, staging and production use separate Blob stores, encryption keys and WhatsApp numbers. `NODE_ENV` names the environment, and production requires HTTPS.
 
 ## Deployment
 
