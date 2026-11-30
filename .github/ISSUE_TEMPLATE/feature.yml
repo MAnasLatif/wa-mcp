@@ -1,0 +1,64 @@
+name: Feature request
+description: A new capability or an improvement
+labels: ["type: feature", "status: todo"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [what is out of scope](https://github.com/MAnasLatif/wa-mcp/blob/main/docs/SRS.md#12-out-of-scope) first.
+  - type: textarea
+    id: background
+    attributes:
+      label: Background
+      description: The problem, who has it, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current behavior
+    validations:
+      required: true
+  - type: textarea
+    id: required
+    attributes:
+      label: Required behavior
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and out of scope
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable results.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: technical
+    attributes:
+      label: Technical notes
+      description: Affected parts, data, interfaces and security.
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing
+      description: How the result will be verified.
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Related issues, blockers and open questions.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the open and closed issues.
+          required: true

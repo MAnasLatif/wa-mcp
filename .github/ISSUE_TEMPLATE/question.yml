@@ -1,0 +1,24 @@
+name: Question
+description: Ask about using or developing this project
+labels: ["type: question", "status: todo"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: Remove secrets, phone numbers, message content, QR codes and session data.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you have read or tried
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the open and closed issues.
+          required: true
