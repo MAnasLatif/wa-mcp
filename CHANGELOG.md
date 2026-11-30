@@ -1,0 +1,13 @@
+# Changelog
+
+Notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Software requirements specification
+- Repository structure, community files, workflows and checks
+- Validation of the configuration at startup
+
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main
