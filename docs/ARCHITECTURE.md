@@ -133,7 +133,37 @@ Measured on a hosted container with 512 MB, no swap and a tenth of a processor, 
 - The sign-in finished two to three minutes after the scan. A connected account used 470 to 490 MB and the whole processor.
 - Disconnecting and connecting again in the same process reached 505 MB. The host's health check then timed out after 5 seconds and the host restarted the container, which lost every account.
 
-One account fits, slowly. Such a host is enough to try the server, not to rely on it. Every restart loses the sessions until session storage exists. Rollback is documented before the first release.
+One account fits, slowly. Such a host is enough to try the server, not to rely on it. Every restart loses the sessions until session storage exists.
+
+### Vercel
+
+Vercel builds the root `Dockerfile` with the `container` framework preset and runs the image in its Container Runtime, which is in beta (decision D18). Every push to `main` deploys to production. Preview deployments are off.
+
+```mermaid
+flowchart LR
+    push["Push to main"] --> build["Vercel builds the Dockerfile"]
+    build --> deployment["Production deployment"]
+    deployment --> domain["Production domain, public"]
+    deployment --> urls["Deployment URLs and other aliases, behind Vercel Authentication"]
+```
+
+| Setting | Value |
+|---|---|
+| Framework preset | `container` |
+| `NODE_ENV` | `production` |
+| `PORT` | `3000`, because the image runs as `node` and cannot bind the default port 80 |
+| `PUBLIC_URL` | The production domain. The server answers 403 on every other host |
+| `MCP_ACCESS_TOKEN`, `SESSION_ENCRYPTION_KEY` | Sensitive variables. Vercel never shows their values again |
+
+`CHROME_LOW_MEMORY` stays off, because a function on the Hobby plan has 2 GB and one processor. Measured on the first deployment: the build took about two minutes, an MCP client connected in under a second, and the first QR code arrived 8 seconds after connecting.
+
+The runtime runs the image as a function, with these limits:
+
+- An instance stops after about five minutes without requests, and a request lasts at most 300 seconds on Hobby, streams included. Until session storage exists (#11), a stopped instance loses every account.
+- Vercel can run more than one instance. Accounts live in the memory of one instance, so a request that reaches another instance does not see them.
+- A request body can be at most 4.5 MB.
+
+To roll back, promote the previous production deployment in the Vercel dashboard (Instant Rollback) or run `vercel rollback`. A rollback changes the code only. Variables stay as they are, and stored sessions are not touched.
 
 ## Recovery
 
