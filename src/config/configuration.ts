@@ -63,6 +63,7 @@ const environmentSchema = z.object({
   CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
   CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
   CHROME_LOW_MEMORY: z.enum(["on", "off"], { error: "must be on or off" }).default("off"),
+  KEEP_AWAKE: z.enum(["on", "off"], { error: "must be on or off" }).default("off"),
   DATA_DIRECTORY: z
     .string()
     .default(".wwebjs_auth")
@@ -110,6 +111,8 @@ export interface Configuration {
   readonly chromeSandbox: boolean;
   /** Runs Chromium in one process, so that one account fits into 512 MB, as on Render's free plan. */
   readonly chromeLowMemory: boolean;
+  /** Requests the public health check every five minutes, so that a free service on Render does not sleep. */
+  readonly keepAwake: boolean;
   readonly dataDirectory: string;
   readonly r2: R2Configuration | undefined;
   readonly sessionEncryptionKey: Buffer;
@@ -180,6 +183,7 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     chromePath: parsed.CHROME_PATH,
     chromeSandbox: parsed.CHROME_SANDBOX === "on",
     chromeLowMemory: parsed.CHROME_LOW_MEMORY === "on",
+    keepAwake: parsed.KEEP_AWAKE === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
     r2:
       parsed.R2_ACCOUNT_ID &&

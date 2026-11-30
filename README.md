@@ -93,7 +93,7 @@ The free plan of [Render](https://render.com) runs one account, slowly. Read the
 
 1. Create a blueprint from this repository in the Render dashboard. `render.yaml` describes the service, and Render generates the secrets.
 2. Copy `MCP_ACCESS_TOKEN` from the environment of the service into your MCP client, and connect it to `https://<your service>.onrender.com/mcp`.
-3. To keep the free service awake, add the address of the service as the repository secret `RENDER_URL`. The workflow `Keep alive` then requests it every five minutes.
+3. The blueprint sets `KEEP_AWAKE=on`, so the server keeps itself awake. As a second source, add the address of the service as the repository secret `RENDER_URL`, and the workflow `Keep alive` requests it every five minutes.
 
 ## Commands
 
