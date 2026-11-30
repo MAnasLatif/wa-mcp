@@ -45,7 +45,7 @@ Make one logical change per commit, and leave the project working after each one
 
 1. Fill in the template. Link the issue with `Refs #12`, not `Closes #12`, because an issue closes only after the change is verified on `main`.
 2. State which checks you ran and what you could not verify.
-3. Workflows run on `main` only, so a maintainer runs the checks on your branch before merging.
+3. The verification workflow runs on every pull request and must pass before merging. A maintainer may need to approve its first run.
 
 Pull requests are merged with a merge commit or rebased, so each of your commits is kept.
 
