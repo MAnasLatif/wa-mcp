@@ -50,7 +50,7 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 
 ## HTTP endpoint
 
-`src/server` serves two paths. `/healthz` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 1 MiB.
+`src/server` serves two paths. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 1 MiB.
 
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
@@ -108,7 +108,7 @@ Development, staging and production use separate Blob stores, encryption keys an
 
 ## Deployment
 
-The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/healthz`. `compose.yaml` runs the image with 512 MB of memory, no swap and a tenth of a processor, without capabilities, and with a volume for the browser profiles.
+The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image with 512 MB of memory, no swap and a tenth of a processor, without capabilities, and with a volume for the browser profiles.
 
 The default profile of container runtimes blocks the user namespaces that the sandbox of Chromium needs, and its setuid helper fails without extra capabilities. The image therefore sets `CHROME_SANDBOX=off` (decision D13). Where the host allows user namespaces, `CHROME_SANDBOX=on` restores the sandbox.
 

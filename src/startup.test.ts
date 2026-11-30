@@ -232,16 +232,16 @@ describe("start", () => {
     const { port } = await run();
 
     const reply = await send(port, {
-      path: "/healthz",
+      path: "/health",
       method: "GET",
       headers: { authorization: "", host: "anything" },
     });
 
     expect(reply).toMatchObject({ status: 200, body: '{"status":"ok"}' });
-    expect((await send(port, { path: "/healthz", method: "POST" })).status).toBe(405);
+    expect((await send(port, { path: "/health", method: "POST" })).status).toBe(405);
   });
 
-  it.each(["/", "/mcp/", "/mcp/x", "/MCP", "/healthz/x", "/..%2fmcp", "//mcp"])(
+  it.each(["/", "/mcp/", "/mcp/x", "/MCP", "/health/x", "/healthz", "/..%2fmcp", "//mcp"])(
     "answers 404 to %s",
     async (path) => {
       const { port } = await run();
