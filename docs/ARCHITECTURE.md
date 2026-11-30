@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, and accounts that sign in with a QR code. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, and keeping accounts and sessions on the data volume. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -38,7 +38,7 @@ flowchart LR
 | Permissions and confirmation | The only place that decides whether an action may run | Planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting |
-| Session storage | Keep, restore and lock accounts and sessions on the data volume | Planned |
+| Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Planned |
 | Temporary pages | QR codes, pairing codes and approvals | Planned |
 
@@ -66,7 +66,7 @@ Logs are lines of JSON. They hold identifiers, states and counts, and never toke
 - whatsapp-web.js runs its event handlers detached. A rejection that nobody handles is logged and does not end the process, because it would disconnect every account.
 - A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
 
-Until session storage exists, accounts are forgotten on a restart, and removing an account is not possible. Profiles stay in `DATA_DIRECTORY`, which must be protected like a password.
+Removing an account is not possible yet. Profiles stay in `DATA_DIRECTORY`, which must be protected like a password.
 
 ## Dependencies
 
@@ -87,11 +87,31 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 
 Sessions stay on the data volume that the host mounts at `DATA_DIRECTORY` (decision D21). No third-party storage is used.
 
-- whatsapp-web.js `LocalAuth` keeps each account's browser profile in its own folder on the volume, so a session survives a restart without a copy step.
-- A file on the same volume lists the accounts, with their names and whether each should be connected. It is written to a temporary file and renamed, so a crash never leaves half a list.
-- At startup the server reads the list and connects again every account that was connected.
-- Only one server may use a volume. The server takes a lock file at startup and stops when another server holds it.
+```mermaid
+flowchart TD
+    start["Server starts"] --> lock{"server.lock renewed in the last 20 seconds?"}
+    lock -->|"Yes, and renewed again while waiting"| refuse["Refuse to start: another server uses the volume"]
+    lock -->|"No, or expired"| take["Take the lock and renew it every 5 seconds"]
+    take --> listen["Answer requests"]
+    listen --> restore["Read accounts.json"]
+    restore --> reconnect["Connect again each account marked connect"]
+```
+
+| File on the volume | Content |
+|---|---|
+| `accounts.json` | ID, name and whether each account connects at startup |
+| `server.lock` | A random owner and the time of the last renewal |
+| `session-<account id>/` | The browser profile that whatsapp-web.js `LocalAuth` keeps, so a session survives a restart without a copy step |
+
+- The folder is set to mode 700 and the files to 600 at startup.
+- `accounts.json` is written to a temporary file and renamed, so a crash never leaves half a list. Writes run in order, and a clean stop waits for the last one. A failed write is logged, and the server keeps running.
+- An account connects at startup when the owner connected it and did not disconnect it. A sign-out or an expired QR code clears the mark, because only the owner can sign in again. A conflict or a lost connection keeps it.
+- A damaged `accounts.json` is renamed to `accounts.json.damaged-<time>` and reported, and the server starts without accounts. The session folders stay, so nothing is lost.
+- Only one server may use a volume. A clean stop deletes the lock, so a restart takes the volume at once. After a crash, the next server waits until the old lock expires, about 20 seconds, and takes it over. A server that loses its lock stops.
+- Chromium writes the host name into the profile's `SingletonLock`. A recreated container has a new host name, so the server deletes those marks before it opens a profile. The volume lock makes this safe.
 - A session folder is deleted only when the owner removes the account or WhatsApp confirms a logout.
+
+Measured with the Docker image and one processor, for an account signed in with a phone: after `docker compose down` and `up`, it was connected again 17 seconds after the start. After the server process was killed, Docker restarted the container and the account was connected again after 37 seconds, of which about 20 were the wait for the old lock. Neither needed a new QR code. A second container on the same volume refused to start after 20 seconds, with exit code 1.
 
 Backups are snapshots of the volume or the disk, made by the host. To move a server, stop it, copy the volume, and start the server on the new host.
 
@@ -130,7 +150,7 @@ Measured on a hosted container with 512 MB, no swap and a tenth of a processor, 
 - The sign-in finished two to three minutes after the scan. A connected account used 470 to 490 MB and the whole processor.
 - Disconnecting and connecting again in the same process reached 505 MB. The host's health check then timed out after 5 seconds and the host restarted the container, which lost every account.
 
-One account fits, slowly. Such a host is enough to try the server, not to rely on it. Every restart loses the sessions until session storage exists.
+One account fits, slowly. Such a host is enough to try the server, not to rely on it.
 
 ## Recovery
 
