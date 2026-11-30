@@ -59,9 +59,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported privately to the community leaders responsible for enforcement through
-the [private report form](https://github.com/MAnasLatif/wa-mcp/security/advisories/new),
-with a title that starts with "Conduct:". You can also
+reported privately to the community leaders responsible for enforcement at
+[contact@anaslatif.dev](mailto:contact@anaslatif.dev). You can also
 [report content to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
 All complaints will be reviewed and investigated promptly and fairly.
 
