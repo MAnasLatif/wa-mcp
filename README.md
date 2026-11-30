@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Early development.** The repository, requirements and startup configuration are in place. WhatsApp and MCP features are not implemented yet, so there is nothing to deploy. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Early development.** The server accepts MCP clients with a token. WhatsApp features are not implemented yet, so there is nothing to deploy. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -23,9 +23,10 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 | Part | Technology |
 |---|---|
 | Runtime | Node.js 26 and TypeScript |
+| Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
 | Configuration | Zod |
 | Checks | Biome, Vitest, Lefthook and commitlint |
-| Planned | MCP TypeScript SDK, whatsapp-web.js, Chromium, Cloudflare R2 and Docker |
+| Planned | whatsapp-web.js, Chromium, Cloudflare R2 and Docker |
 
 ## Structure
 
@@ -37,7 +38,9 @@ docs/
   USERFLOW.md          Owner and client journeys
 src/
   config/              Environment variables and their validation
-  startup.ts           Startup checks
+  logging/             Structured logs without private data
+  server/              HTTP endpoint, access token and MCP handler
+  startup.ts           Starts and stops the server
   main.ts              Entry point
 ```
 
@@ -52,7 +55,7 @@ pnpm install
 cp .env.example .env
 ```
 
-Fill in `.env`, then check it:
+Fill in `.env`, then build and start the server:
 
 ```bash
 pnpm build
@@ -69,7 +72,7 @@ pnpm start
 | Type check | `pnpm typecheck` |
 | Test | `pnpm test` |
 | Build | `pnpm build` |
-| Check the configuration | `pnpm start` |
+| Start the server | `pnpm start` |
 | Full verification | `pnpm verify` |
 
 ## Contributing

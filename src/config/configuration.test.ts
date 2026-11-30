@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { ConfigurationError, loadConfiguration } from "./configuration.js";
 
 const KEY_BYTES = Buffer.alloc(32, 7);
+const ACCESS_TOKEN = "a".repeat(64);
 
 function validVariables(): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "production",
     PORT: "8080",
     PUBLIC_URL: "https://wa.example.com",
+    MCP_ACCESS_TOKEN: ACCESS_TOKEN,
     R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
     R2_BUCKET: "wa-sessions",
     R2_ACCESS_KEY_ID: "example-access-key-id",
@@ -37,6 +39,7 @@ describe("loadConfiguration", () => {
       environment: "production",
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
+      accessToken: ACCESS_TOKEN,
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
         bucket: "wa-sessions",
@@ -61,6 +64,7 @@ describe("loadConfiguration", () => {
   it.each([
     "NODE_ENV",
     "PUBLIC_URL",
+    "MCP_ACCESS_TOKEN",
     "R2_ACCOUNT_ID",
     "R2_BUCKET",
     "R2_ACCESS_KEY_ID",
@@ -145,8 +149,18 @@ describe("loadConfiguration", () => {
     },
   );
 
+  it.each(["a".repeat(31), "a".repeat(257), `${"a".repeat(40)} b`, `${"a".repeat(40)}/`])(
+    "rejects an access token that is too short, too long or has other characters",
+    (token) => {
+      expect(problemsWith({ MCP_ACCESS_TOKEN: token })).toEqual([
+        "MCP_ACCESS_TOKEN must be 32 to 256 letters, digits, hyphens or underscores",
+      ]);
+    },
+  );
+
   it("never includes a value in the error", () => {
     const secrets = {
+      MCP_ACCESS_TOKEN: "leaked-token",
       PUBLIC_URL: "https://user:leaked-password@wa.example.com",
       R2_ACCOUNT_ID: "leaked-account-id",
       R2_ACCESS_KEY_ID: "leaked access key",

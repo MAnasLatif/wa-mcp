@@ -2,15 +2,16 @@
 
 The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Implemented:** checking the configuration. **Planned:** every other journey.
+**Implemented:** starting the server, and connecting a client with a token. **Planned:** every other journey.
 
-## Check the configuration (implemented)
+## Start the server (implemented)
 
 1. The owner copies `.env.example` to `.env` and fills it in.
 2. The owner runs `pnpm build`, then `pnpm start`.
-3. The server prints `Configuration is valid.` and ends with exit code 0, or lists every problem by variable name and ends with exit code 1.
+3. The server starts, or lists every problem by variable name and ends with exit code 1.
+4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 
-## Connect a client (planned)
+## Connect a client (token implemented, OAuth and permissions planned)
 
 1. The owner adds the address of the server to an MCP client.
 2. The client signs in with OAuth, or with a static token if it cannot use OAuth.

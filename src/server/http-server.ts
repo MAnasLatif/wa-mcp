@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
+import type { McpHttpHandler } from "@modelcontextprotocol/server";
+import type { Logger } from "../logging/logger.js";
+import { createAuthorizationCheck } from "./access.js";
+
+const MAX_REQUEST_BYTES = 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 60_000;
+const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+
+export interface HttpServerOptions {
+  readonly publicUrl: URL;
+  readonly accessToken: string;
+  /** Lets this computer connect without the public address. */
+  readonly allowLocal: boolean;
+  readonly handler: McpHttpHandler;
+  readonly logger: Logger;
+}
+
+function sendJson(
+  response: ServerResponse,
+  status: number,
+  body: Readonly<Record<string, string>>,
+  headers: Readonly<Record<string, string>> = {},
+): void {
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    ...headers,
+  });
+  response.end(JSON.stringify(body));
+}
+
+type RoutableRequest = IncomingMessage & { method: string; url: string };
+
+/** Node.js types both as optional, because the same type also describes a client's response. */
+function isRoutable(request: IncomingMessage): request is RoutableRequest {
+  return request.method !== undefined && request.url !== undefined;
+}
+
+function pathOf(request: IncomingMessage): string {
+  return (request.url ?? "").split("?", 1)[0] ?? "";
+}
+
+export function createHttpServer(options: HttpServerOptions): Server {
+  const { handler, logger, publicUrl } = options;
+  const isAuthorized = createAuthorizationCheck(options.accessToken);
+  const hostnames = [publicUrl.hostname, ...(options.allowLocal ? LOCAL_HOSTNAMES : [])];
+  const hasValidHost = hostHeaderValidation(hostnames);
+  const hasValidOrigin = originValidation(hostnames);
+  const handleMcp = toNodeHandler(handler, {
+    maxRequestBodySize: MAX_REQUEST_BYTES,
+    onerror: () => logger.error("mcp.request_failed"),
+  });
+
+  const serveMcp = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    if (!hasValidHost(request, response) || !hasValidOrigin(request, response)) {
+      return;
+    }
+    if (!isAuthorized(request.headers.authorization)) {
+      // Closing the connection avoids reading the body of an unauthorized request.
+      sendJson(
+        response,
+        401,
+        { error: "A valid access token is required." },
+        { "www-authenticate": "Bearer", connection: "close" },
+      );
+      return;
+    }
+    if (!isRoutable(request)) {
+      sendJson(response, 400, { error: "Invalid request." });
+      return;
+    }
+    await handleMcp(request, response);
+  };
+
+  const serveHealth = (request: IncomingMessage, response: ServerResponse): void => {
+    if (request.method === "GET" || request.method === "HEAD") {
+      sendJson(response, 200, { status: "ok" });
+    } else {
+      sendJson(response, 405, { error: "Method not allowed." }, { allow: "GET, HEAD" });
+    }
+  };
+
+  const server = createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (request, response) => {
+    const startedAt = performance.now();
+    const requestId = randomUUID();
+    const path = pathOf(request);
+    // A path that is not known could contain anything, so it is never logged.
+    const route = path === "/mcp" || path === "/healthz" ? path : "unknown";
+    response.setHeader("x-request-id", requestId);
+    response.once("close", () => {
+      logger.info("http.request", {
+        requestId,
+        route,
+        status: response.statusCode,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+    });
+
+    if (path === "/healthz") {
+      serveHealth(request, response);
+    } else if (path === "/mcp") {
+      serveMcp(request, response).catch(() => {
+        logger.error("http.request_failed", { requestId, route });
+        if (response.headersSent) {
+          response.destroy();
+        } else {
+          sendJson(response, 500, { error: "The request could not be completed." });
+        }
+      });
+    } else {
+      sendJson(response, 404, { error: "Not found." });
+    }
+  });
+  return server;
+}
