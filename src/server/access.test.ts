@@ -10,6 +10,13 @@ describe("createAuthorizationCheck", () => {
     expect(isAuthorized(header)).toBe(true);
   });
 
+  it("accepts a token with every character that a bearer token may have", () => {
+    const token = "Zm9v.YmFy_~+/-".padEnd(48, "x").concat("==");
+
+    expect(createAuthorizationCheck(token)(`Bearer ${token}`)).toBe(true);
+    expect(createAuthorizationCheck(token)(`Bearer ${token.slice(0, -2)}`)).toBe(false);
+  });
+
   it.each([
     undefined,
     "",

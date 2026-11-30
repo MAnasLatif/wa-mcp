@@ -193,14 +193,39 @@ describe("loadConfiguration", () => {
     },
   );
 
-  it.each(["a".repeat(31), "a".repeat(257), `${"a".repeat(40)} b`, `${"a".repeat(40)}/`])(
-    "rejects an access token that is too short, too long or has other characters",
-    (token) => {
-      expect(problemsWith({ MCP_ACCESS_TOKEN: token })).toEqual([
-        "MCP_ACCESS_TOKEN must be 32 to 256 letters, digits, hyphens or underscores",
-      ]);
-    },
-  );
+  it.each([
+    "a".repeat(31),
+    "a".repeat(257),
+    `${"a".repeat(40)} b`,
+    `${"a".repeat(40)},b`,
+    `${"a".repeat(40)}"`,
+    `=${"a".repeat(40)}`,
+  ])("rejects an access token that is too short, too long or has other characters", (token) => {
+    expect(problemsWith({ MCP_ACCESS_TOKEN: token })).toEqual([
+      "MCP_ACCESS_TOKEN must be 32 to 256 characters of a bearer token",
+    ]);
+  });
+
+  it.each([
+    "a".repeat(32),
+    "Zm9vYmFyLWJhei1xdXV4LTEyMzQ1Njc4OTAxMjM0NTY3OA==",
+    "abc.DEF_123~+/-".repeat(3),
+  ])("accepts the access token %s", (token) => {
+    expect(problemsWith({ MCP_ACCESS_TOKEN: token })).toEqual([]);
+  });
+
+  it("uses the address that Render provides when PUBLIC_URL is not set", () => {
+    const variables: NodeJS.ProcessEnv = {
+      ...validVariables(),
+      RENDER_EXTERNAL_URL: "https://wa-mcp.onrender.com",
+    };
+    delete variables["PUBLIC_URL"];
+
+    expect(loadConfiguration(variables).publicUrl).toEqual(new URL("https://wa-mcp.onrender.com"));
+    expect(
+      loadConfiguration({ ...variables, PUBLIC_URL: "https://wa.example.com" }).publicUrl.hostname,
+    ).toBe("wa.example.com");
+  });
 
   it("never includes a value in the error", () => {
     const secrets = {

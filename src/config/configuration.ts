@@ -56,9 +56,10 @@ const environmentSchema = z.object({
   }),
   PORT: portSchema.default(3000),
   PUBLIC_URL: publicUrlSchema,
+  // The characters of a bearer token, so that hosts such as Render can generate it.
   MCP_ACCESS_TOKEN: z
     .string()
-    .regex(/^[A-Za-z0-9_-]{32,256}$/, "must be 32 to 256 letters, digits, hyphens or underscores"),
+    .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
   CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
   CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
   DATA_DIRECTORY: z
@@ -130,6 +131,11 @@ function readVariables(source: NodeJS.ProcessEnv): Partial<Record<VariableName, 
     if (value) {
       variables[name] = value;
     }
+  }
+  // Render provides the public address of a service, so that it need not be set by hand.
+  const renderUrl = source["RENDER_EXTERNAL_URL"]?.trim();
+  if (variables.PUBLIC_URL === undefined && renderUrl) {
+    variables.PUBLIC_URL = renderUrl;
   }
   return variables;
 }
