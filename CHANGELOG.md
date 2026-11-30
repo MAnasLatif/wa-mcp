@@ -9,5 +9,6 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Software requirements specification
 - Repository structure, community files, workflows and checks
 - Validation of the configuration at startup
+- MCP endpoint over Streamable HTTP, with an access token
 
 [Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main

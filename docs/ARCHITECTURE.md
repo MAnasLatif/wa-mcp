@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -32,7 +32,8 @@ flowchart LR
 | Part | Responsibility | State |
 |---|---|---|
 | Configuration | Read and validate environment variables at startup | Implemented |
-| Access | Authenticate every client and give it its permissions | Planned |
+| Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
+| HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
 | MCP tools | Validate input, and separate reading, writing and destructive actions | Planned |
 | Permissions and confirmation | The only place that decides whether an action may run | Planned |
 | Account manager | Life cycle, isolation and recovery of each account | Planned |
@@ -45,6 +46,14 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 ## Configuration
 
 `src/config` reads environment variables once at startup. It reports every problem together, names the variable, and never prints a value. The process ends with exit code 1 when anything is invalid. The variables are listed in [`.env.example`](../.env.example).
+
+## HTTP endpoint
+
+`src/server` serves two paths. `/healthz` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 1 MiB.
+
+The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
+
+Logs are lines of JSON. They hold identifiers, states and counts, and never tokens, paths that are not known, or content.
 
 ## Trust boundaries
 
