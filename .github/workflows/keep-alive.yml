@@ -5,7 +5,9 @@ name: Keep alive
 # Set the repository secret RENDER_URL to the address of the service. See decision D15.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Minutes 4, 9, 14 and so on. GitHub delays or drops scheduled runs when it is busy,
+    # which is most often at the start of an hour.
+    - cron: "4-59/5 * * * *"
   workflow_dispatch:
 
 permissions: {}
