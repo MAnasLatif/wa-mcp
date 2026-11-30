@@ -117,6 +117,12 @@ Measured with one account before signing in:
 | 1 | 512 MB | 14 s | 490 MB |
 | 0.1 | 512 MB | 253 s | 447 MB |
 
+### Render
+
+`render.yaml` describes one web service on the free plan, built from the `Dockerfile` in Singapore, deployed when the checks on `main` pass, and checked at `/healthz`. Render generates `MCP_ACCESS_TOKEN` and `SESSION_ENCRYPTION_KEY`, and provides the public address as `RENDER_EXTERNAL_URL`, which the server uses when `PUBLIC_URL` is not set.
+
+The free plan has 512 MB of memory, a tenth of a processor, no disk, and 750 hours a month. A free service sleeps after 15 minutes without requests, so the workflow `keep-alive.yml` requests `/healthz` every five minutes (decision D15). One service that never sleeps uses up to 744 hours a month. GitHub can start a scheduled workflow late, and disables it in a public repository after 60 days without activity. Every deployment and restart loses the sessions until session storage exists.
+
 The server alone uses about 60 MB. Signing in loads the chats and needs more memory, which is not measured yet. Rollback is documented before the first release.
 
 ## Recovery

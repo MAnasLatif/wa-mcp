@@ -194,3 +194,4 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D12 | The verification workflow runs on pull requests and on pushes to `main`. Pull requests from forks get a read-only token and no secrets, and `pull_request_target` is never used. Code analysis runs only on pushes to `main`. |
 | D13 | In the Docker image the sandbox of Chromium is off, because the default profile of container runtimes, including the one on Render, blocks what it needs. The container runs without root rights and without capabilities. `CHROME_SANDBOX=on` restores it where the host allows. |
 | D14 | The R2 variables are optional until session storage uses them. Either all four are set or none. |
+| D15 | On Render's free plan, a scheduled workflow requests `/healthz` every five minutes, so that the service does not sleep. The owner asked for it, as an exception to the rule that CI runs no product jobs. It stops when the secret `RENDER_URL` is removed. |
