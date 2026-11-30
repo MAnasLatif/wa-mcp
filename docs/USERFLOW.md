@@ -2,7 +2,7 @@
 
 The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Implemented:** starting the server, connecting a client with a token, and signing in to WhatsApp with a QR code. **Planned:** every other journey.
+**Implemented:** starting the server, connecting a client with a token, signing in to WhatsApp with a QR code, and keeping the accounts across restarts. **Planned:** every other journey.
 
 ## Start the server (implemented)
 
@@ -17,7 +17,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
 3. The owner chooses what this client may do with each account.
 
-## Connect a WhatsApp account (QR code implemented, page, pairing code and keeping the session planned)
+## Connect a WhatsApp account (QR code and keeping the session implemented, page and pairing code planned)
 
 ```mermaid
 sequenceDiagram

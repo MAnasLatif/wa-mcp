@@ -1,8 +1,6 @@
-import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
 import { ConfigurationError, loadConfiguration } from "./configuration.js";
 
-const KEY_BYTES = Buffer.alloc(32, 7);
 const ACCESS_TOKEN = "a".repeat(64);
 
 function validVariables(): NodeJS.ProcessEnv {
@@ -13,7 +11,6 @@ function validVariables(): NodeJS.ProcessEnv {
     MCP_ACCESS_TOKEN: ACCESS_TOKEN,
     CHROME_PATH: "/usr/bin/chromium",
     DATA_DIRECTORY: "/data",
-    SESSION_ENCRYPTION_KEY: KEY_BYTES.toString("base64"),
   };
 }
 
@@ -42,7 +39,6 @@ describe("loadConfiguration", () => {
       chromeSandbox: true,
       chromeLowMemory: false,
       dataDirectory: "/data",
-      sessionEncryptionKey: KEY_BYTES,
     });
   });
 
@@ -92,10 +88,12 @@ describe("loadConfiguration", () => {
       RENDER_EXTERNAL_URL: "https://wa-mcp.onrender.com",
       R2_BUCKET: "Not A Valid Bucket",
       R2_SECRET_ACCESS_KEY: "has spaces",
+      SESSION_ENCRYPTION_KEY: "not a key",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
     expect(loadConfiguration(variables)).not.toHaveProperty("r2");
+    expect(loadConfiguration(variables)).not.toHaveProperty("sessionEncryptionKey");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 
@@ -107,17 +105,14 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration({ ...validVariables(), PORT: "  8080  " }).port).toBe(8080);
   });
 
-  it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN", "CHROME_PATH", "SESSION_ENCRYPTION_KEY"])(
-    "requires %s",
-    (name) => {
-      const variables = validVariables();
-      delete variables[name];
+  it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN", "CHROME_PATH"])("requires %s", (name) => {
+    const variables = validVariables();
+    delete variables[name];
 
-      expect(() => loadConfiguration(variables)).toThrow(`${name} is required`);
-      expect(problemsWith({ [name]: "" })).toEqual([`${name} is required`]);
-      expect(problemsWith({ [name]: "   " })).toEqual([`${name} is required`]);
-    },
-  );
+    expect(() => loadConfiguration(variables)).toThrow(`${name} is required`);
+    expect(problemsWith({ [name]: "" })).toEqual([`${name} is required`]);
+    expect(problemsWith({ [name]: "   " })).toEqual([`${name} is required`]);
+  });
 
   it("reports every problem at once", () => {
     expect(problemsWith({ PUBLIC_URL: "", PORT: "0", NODE_ENV: "test" })).toEqual([
@@ -170,17 +165,6 @@ describe("loadConfiguration", () => {
   );
 
   it.each([
-    ["31 bytes", Buffer.alloc(31).toString("base64")],
-    ["33 bytes", Buffer.alloc(33).toString("base64")],
-    ["hexadecimal", Buffer.alloc(32).toString("hex")],
-    ["invalid characters", `${"!".repeat(43)}=`],
-  ])("rejects an encryption key with %s", (_description, key) => {
-    expect(problemsWith({ SESSION_ENCRYPTION_KEY: key })).toEqual([
-      "SESSION_ENCRYPTION_KEY must be 32 bytes encoded as base64",
-    ]);
-  });
-
-  it.each([
     "a".repeat(31),
     "a".repeat(257),
     `${"a".repeat(40)} b`,
@@ -206,7 +190,7 @@ describe("loadConfiguration", () => {
       MCP_ACCESS_TOKEN: "leaked-token",
       CHROME_PATH: "leaked-path",
       PUBLIC_URL: "https://user:leaked-password@wa.example.com",
-      SESSION_ENCRYPTION_KEY: "leaked-encryption-key",
+      NODE_ENV: "leaked-environment",
     };
 
     expect.assertions(3);

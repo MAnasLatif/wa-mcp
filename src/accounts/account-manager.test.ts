@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger } from "../logging/logger.js";
+import type { AccountStore, LoadResult, StoredAccount } from "../storage/account-store.js";
 import { AccountError, AccountManager } from "./account-manager.js";
 import type { CloseReason, SessionEvents, WhatsAppSession } from "./session.js";
 
@@ -34,13 +35,34 @@ class FakeSession implements WhatsAppSession {
   }
 }
 
+class FakeStore implements AccountStore {
+  accounts: readonly StoredAccount[] = [];
+  result: LoadResult | undefined;
+  saveError: Error | undefined;
+  saves = 0;
+
+  async load(): Promise<LoadResult> {
+    return this.result ?? { kind: "loaded", accounts: this.accounts };
+  }
+
+  async save(accounts: readonly StoredAccount[]): Promise<void> {
+    this.saves += 1;
+    if (this.saveError) {
+      throw this.saveError;
+    }
+    this.accounts = accounts;
+  }
+}
+
 describe("AccountManager", () => {
+  let store: FakeStore;
   let sessions: FakeSession[];
   let logs: string;
   let prepare: (session: FakeSession) => void;
   let manager: AccountManager;
 
   beforeEach(() => {
+    store = new FakeStore();
     sessions = [];
     logs = "";
     prepare = () => undefined;
@@ -51,6 +73,7 @@ describe("AccountManager", () => {
         sessions.push(session);
         return session;
       },
+      store,
       createLogger({
         write: (line: string) => {
           logs += line;
@@ -388,6 +411,98 @@ describe("AccountManager", () => {
       session().events.onQrCode("secret-code");
 
       expect(logs).not.toContain("secret-code");
+    });
+  });
+
+  describe("keeping accounts", () => {
+    async function settled(): Promise<void> {
+      await vi.waitFor(() => expect(store.saves).toBeGreaterThan(0));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    it("keeps an added account, and whether it should connect", async () => {
+      const { id } = manager.add("Personal");
+      await settled();
+      expect(store.accounts).toEqual([{ id, name: "Personal", connect: false }]);
+
+      await manager.connect(id);
+      expect(store.accounts).toEqual([{ id, name: "Personal", connect: true }]);
+
+      await manager.disconnect(id);
+      expect(store.accounts).toEqual([{ id, name: "Personal", connect: false }]);
+    });
+
+    it("keeps an account connecting after the server stops, so the restart connects it", async () => {
+      const id = await connected();
+
+      await manager.stop();
+
+      expect(store.accounts).toEqual([{ id, name: "Personal", connect: true }]);
+    });
+
+    it.each(["signed_out", "sign_in_expired"] as const)(
+      "does not connect again after %s, because that needs the owner",
+      async (reason) => {
+        const id = await connected();
+
+        session().events.onClosed(reason);
+
+        await vi.waitFor(() =>
+          expect(store.accounts).toEqual([{ id, name: "Personal", connect: false }]),
+        );
+      },
+    );
+
+    it.each(["conflict", "connection_lost"] as const)(
+      "connects again after a restart that follows %s",
+      async (reason) => {
+        const id = await connected();
+
+        session().events.onClosed(reason);
+
+        await vi.waitFor(() => expect(statusOf(id)?.status).toBe("disconnected"));
+        expect(store.accounts).toEqual([{ id, name: "Personal", connect: true }]);
+      },
+    );
+
+    it("restores every account, and connects those that were connected", async () => {
+      store.accounts = [
+        { id: "acc_0000000000000001", name: "Personal", connect: true },
+        { id: "acc_0000000000000002", name: "Work", connect: false },
+      ];
+
+      await manager.restore();
+
+      await vi.waitFor(() => expect(sessions).toHaveLength(1));
+      expect(session().accountId).toBe("acc_0000000000000001");
+      expect(manager.list()).toEqual([
+        { id: "acc_0000000000000001", name: "Personal", status: "starting" },
+        { id: "acc_0000000000000002", name: "Work", status: "disconnected" },
+      ]);
+      expect(() => manager.add("work")).toThrow(AccountError);
+      expect(logs).toContain("storage.accounts_restored");
+    });
+
+    it("starts empty and reports a damaged list", async () => {
+      store.result = { kind: "damaged", movedTo: "accounts.json.damaged-1" };
+
+      await manager.restore();
+
+      expect(manager.list()).toEqual([]);
+      expect(logs).toContain("storage.accounts_damaged");
+      expect(logs).toContain("accounts.json.damaged-1");
+    });
+
+    it("reports a failed write, and keeps working", async () => {
+      store.saveError = new Error("disk full at /private/path");
+
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+      session().events.onReady();
+
+      await vi.waitFor(() => expect(logs).toContain("storage.save_failed"));
+      expect(statusOf(id)?.status).toBe("connected");
+      expect(logs).not.toContain("/private/path");
     });
   });
 });

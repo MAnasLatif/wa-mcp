@@ -1,11 +1,16 @@
-import { Buffer } from "node:buffer";
+import { mkdtempSync, rmSync } from "node:fs";
+import { readdir, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import type { SessionEvents } from "./accounts/session.js";
 import { ConfigurationError } from "./config/configuration.js";
 import { createLogger } from "./logging/logger.js";
 import { type RunningServer, SHUTDOWN_GRACE_MS, start } from "./startup.js";
+import { VolumeInUseError } from "./storage/volume-lock.js";
 import { DEFAULT_TIMEOUTS } from "./whatsapp/web-session.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
@@ -20,16 +25,27 @@ const INITIALIZE = JSON.stringify({
   },
 });
 
+const ROOT = mkdtempSync(join(tmpdir(), "wa-mcp-startup-"));
+let directories = 0;
+
+/** Every server gets its own data volume, because two servers may not share one. */
+function newDataDirectory(): string {
+  directories += 1;
+  return join(ROOT, `data-${directories}`);
+}
+
 function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "development",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
     CHROME_PATH: process.execPath,
-    SESSION_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+    DATA_DIRECTORY: newDataDirectory(),
     ...overrides,
   };
 }
+
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 interface Reply {
   readonly status: number;
@@ -37,7 +53,11 @@ interface Reply {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/** Uses node:http, because fetch does not allow the Host header to be set. */
+/**
+ * Uses node:http, because fetch does not allow the Host header to be set. Connects to ::1,
+ * because other programs listen on 127.0.0.1 and can hold the same port as the server, which
+ * listens on every address.
+ */
 function send(
   port: number,
   options: { path?: string; method?: string; headers?: Record<string, string>; body?: string } = {},
@@ -45,7 +65,7 @@ function send(
   return new Promise((resolve, reject) => {
     const outgoing = httpRequest(
       {
-        host: "127.0.0.1",
+        host: "::1",
         port,
         agent: false,
         path: options.path ?? "/mcp",
@@ -282,7 +302,7 @@ describe("start", () => {
     });
     const unfinished = new Promise((resolve) => {
       const outgoing = httpRequest({
-        host: "127.0.0.1",
+        host: "::1",
         port: server.port,
         path: "/mcp",
         method: "POST",
@@ -327,6 +347,83 @@ describe("start", () => {
     await new Promise<void>((resolve) => blocker.listen(0, resolve));
     const { port } = blocker.address() as AddressInfo;
 
-    await expect(run({}, port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    const dataDirectory = newDataDirectory();
+    await expect(run({ DATA_DIRECTORY: dataDirectory }, port)).rejects.toMatchObject({
+      code: "EADDRINUSE",
+    });
+    expect(await readdir(dataDirectory)).toEqual([]);
+  });
+
+  describe("data volume", () => {
+    const quietLogger = createLogger({ write: () => true });
+
+    function fakeSessions(): { created: string[]; events: SessionEvents[] } {
+      return { created: [], events: [] };
+    }
+
+    async function startWith(
+      dataDirectory: string,
+      sessions = fakeSessions(),
+    ): Promise<RunningServer> {
+      const server = await start(variables({ DATA_DIRECTORY: dataDirectory }), quietLogger, {
+        port: 0,
+        lockTimings: { renewMs: 20, expiryMs: 200 },
+        createSession: (accountId, events) => {
+          sessions.created.push(accountId);
+          sessions.events.push(events);
+          return { start: async () => undefined, stop: async () => undefined };
+        },
+      });
+      running.push(server);
+      return server;
+    }
+
+    it("restores the accounts after a restart, and connects those that were connected", async () => {
+      const dataDirectory = newDataDirectory();
+      const first = await startWith(dataDirectory);
+      const client = await connect(first.port, "auto");
+      const call = (name: string, args: Record<string, unknown> = {}) =>
+        client.callTool({ name, arguments: args });
+      const added = await call("wa_add_account", { name: "Personal" });
+      const personalId = (added.structuredContent as { id: string }).id;
+      await call("wa_add_account", { name: "Work" });
+      await call("wa_connect_account", { account_id: personalId });
+      await client.close();
+      await first.stop();
+      running.splice(running.indexOf(first), 1);
+
+      const sessions = fakeSessions();
+      const second = await startWith(dataDirectory, sessions);
+
+      await vi.waitFor(() => expect(sessions.created).toEqual([personalId]));
+      const again = await connect(second.port, "auto");
+      const listed = await again.callTool({ name: "wa_list_accounts", arguments: {} });
+      expect(listed.structuredContent).toMatchObject({
+        accounts: [
+          { name: "Personal", status: "starting" },
+          { name: "Work", status: "disconnected" },
+        ],
+      });
+      await again.close();
+    });
+
+    it("refuses a second server on the same volume", async () => {
+      const dataDirectory = newDataDirectory();
+      await startWith(dataDirectory);
+
+      await expect(startWith(dataDirectory)).rejects.toThrow(VolumeInUseError);
+    });
+
+    it("reports when another server took the volume", async () => {
+      const dataDirectory = newDataDirectory();
+      const server = await startWith(dataDirectory);
+
+      await writeFile(
+        join(dataDirectory, "server.lock"),
+        JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+      );
+
+      await expect(server.volumeLost).resolves.toBeUndefined();
+    });
   });
 });
