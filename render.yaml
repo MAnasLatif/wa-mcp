@@ -11,6 +11,18 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
     autoDeployTrigger: checksPass
+    # Every deployment loses the sessions until session storage exists, so only a change to
+    # what goes into the image starts one.
+    buildFilter:
+      paths:
+        - src/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - tsconfig.json
+        - tsconfig.build.json
+        - Dockerfile
+        - .dockerignore
     envVars:
       - key: NODE_ENV
         value: production
