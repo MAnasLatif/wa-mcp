@@ -15,7 +15,7 @@ There is no release yet. Security fixes are made on `main`. After the first rele
 
 Include the affected version or commit, the steps to reproduce, and the impact. Remove secrets, phone numbers and message content.
 
-You can expect a first reply within seven days. Please give us a reasonable time to fix the problem before you publish it. We credit reporters in the advisory unless they prefer otherwise.
+We reply as soon as we can. Please give us a reasonable time to fix the problem before you publish it. We credit reporters in the advisory unless they prefer otherwise.
 
 ## Scope
 
