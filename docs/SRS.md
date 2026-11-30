@@ -1,0 +1,175 @@
+# SRS — WhatsApp MCP Server
+
+## 1. Project Overview
+
+Build an open-source, self-hosted, remote WhatsApp MCP Server using `whatsapp-web.js` that allows users to manage their WhatsApp conversations through ChatGPT, Codex, Claude Code, and any other compatible MCP client.
+
+- Anyone can deploy their own server and connect their own WhatsApp accounts.
+- Each deployment has one owner, who may connect many WhatsApp accounts.
+- Each owner provides their own hosting, Cloudflare R2 bucket, and secrets. The project hosts no central service and holds no user data.
+- The server contains no AI. It exposes WhatsApp as MCP tools, and the connected client provides the intelligence.
+
+Official library: https://wwebjs.dev/
+
+## 2. Technology Stack
+
+- Node.js and TypeScript
+- whatsapp-web.js
+- Official MCP SDK
+- Puppeteer and Chromium
+- Cloudflare R2
+- Docker and Docker Compose
+- Streamable HTTP transport
+
+Chromium is the default browser. The library documentation states that sending video requires Google Chrome, so video sending on the packaged Chromium must be tested. If it does not work, Google Chrome may be offered as an optional browser, subject to a review of its license before it is included in any public image.
+
+## 3. Multi-Account Support
+
+- A single MCP server must support multiple WhatsApp accounts simultaneously, such as personal, WhatsApp Business app, and company numbers.
+- The number of accounts must have no fixed limit other than the resources of the host.
+- Each account must have a unique ID, custom name, independent session, and connection status.
+- Users must be able to add, connect, disconnect, reconnect, remove, and switch between accounts through MCP tools.
+- Disconnecting an account must keep its session. Removing an account must log it out and delete its session.
+- Switching accounts only sets the default account for reading, separately for each connected client.
+- Every operation that sends or changes anything must explicitly name its account.
+- All WhatsApp operations must remain isolated between accounts.
+
+## 4. WhatsApp Functionality
+
+Expose all applicable functionalities provided by the `whatsapp-web.js` library through MCP tools, including:
+
+- Messages and conversation history.
+- Sending, replying, forwarding, editing, and deleting messages.
+- Chats, contacts, and groups.
+- Images, videos, documents, and voice notes.
+- Polls, channels, statuses, and profile management.
+- All other supported WhatsApp functionalities.
+
+Research the complete library documentation to ensure maximum API coverage. Coverage is measured against the version of the library that the project pins.
+
+Read conversation history live from WhatsApp. Do not keep a message database.
+
+Provide separate tools for reading, writing, and destructive actions, and annotate them accordingly, so that clients can apply the correct approval to each.
+
+Voice and video calling are excluded.
+
+## 5. AI Integration and Media
+
+Users should be able to interact with WhatsApp using natural language through connected AI clients.
+
+The server must provide access to messages, conversation history, images, documents, and audio so that AI clients can, within their own capabilities:
+
+- Understand and summarize conversations.
+- Generate and send appropriate replies.
+- Analyze images and screenshots.
+- Receive original documents, including PDF, Word, and Excel, and read them if able.
+- Receive original voice messages, and transcribe and understand them if able.
+
+The server must pass received WhatsApp content to the client unchanged:
+
+- Provide files exactly as received, as direct downloads.
+- Provide message text and captions exactly as received.
+- Do not transcribe, extract text from, convert, or summarize it.
+- Deliver downloads through secure, short-lived links, and also as unmodified inline content where the client supports it.
+
+Use the connected AI client's intelligence instead of introducing a separate AI provider or requiring additional AI API keys.
+
+The server acts only on client requests. It must not reply to incoming messages automatically.
+
+## 6. Authentication and Session Recovery
+
+- Connect WhatsApp accounts through QR codes.
+- Offer a pairing code as an alternative, for users whose only screen is the phone being linked.
+- Allow account authentication directly through MCP.
+- Return QR codes as images within AI conversations where supported.
+- Provide a secure temporary webpage as a fallback.
+- Automatically detect disconnected or expired sessions.
+- Inform the user when reauthentication is required and provide a fresh QR code.
+- Resume functionality after successful authentication.
+
+Users should never need to access the hosting dashboard or server terminal to authenticate WhatsApp.
+
+## 7. Cloudflare R2 Session Storage
+
+- Use RemoteAuth with Cloudflare R2.
+- Store all account sessions and necessary account metadata remotely.
+- Automatically back up sessions every five minutes, and also on a clean shutdown.
+- Encrypt sessions before upload.
+- Restore accounts automatically after container restarts, replacements, or server migrations.
+- Keep each account's session separate and secure.
+- A failed backup must not stop the server or affect any other account.
+- Keep backups recoverable. Delete them permanently only when the user removes the account or WhatsApp confirms a logout. A temporary disconnection or conflict must never destroy a usable session.
+- Allow only one running copy of each account at a time, including while a container is being replaced.
+- Request QR authentication again if WhatsApp revokes a session.
+
+## 8. Security and Reliability
+
+- Secure and authenticated MCP access, using OAuth, with a static token option for clients that cannot use OAuth.
+- Account-level data isolation and permissions, configurable for each connected client.
+- User confirmation based on risk, as described below.
+- Automatic reconnection and error recovery.
+- Prevent duplicate message sending. If the result of a send is unknown, report it as unknown and never retry it automatically.
+- Protect session credentials and private conversation data.
+- Treat all content received from WhatsApp as untrusted data, never as instructions.
+
+Confirmation requirements:
+
+| Action | Required confirmation |
+|---|---|
+| Reading | None beyond the client's permissions |
+| Sending a single message to an existing chat | Preview of the account, recipient, and content, plus the client's own approval prompt |
+| Deleting or other destructive actions | Approval by the user outside the AI conversation |
+| Sending to multiple recipients | Approval by the user outside the AI conversation |
+| Sending to a new recipient | Approval by the user outside the AI conversation |
+
+Approval outside the AI conversation uses the client's own dialog where supported, and otherwise a secure temporary webpage. The AI must not be able to grant this approval itself.
+
+## 9. Deployment
+
+- Package the complete application using Docker.
+- Make deployment easy for anyone, using a small number of settings and one Docker command. Everything after that must be possible through MCP and the secure temporary webpages.
+- Support deployment on any compatible always-on cloud hosting provider.
+- Provide a single remote MCP endpoint for all connected accounts.
+- Support concurrent AI client connections.
+- Provide complete configuration, setup, and deployment documentation.
+- Publish memory and sizing guidance based on measurements. Each account runs its own browser.
+
+## 10. Development Instructions
+
+Research the official documentation of all selected technologies before implementation.
+
+Independently determine the best architecture, project structure, dependencies, MCP tool definitions, storage design, security implementation, and testing strategy.
+
+Use stable, compatible libraries and follow production-quality development practices.
+
+Build to the MCP standard so that any compatible client can connect. Detect what each client supports, and do not add behavior specific to a client's subscription or plan.
+
+Verify actual functionality and compatibility with ChatGPT, Codex, and Claude Code. Clearly document any library or client limitations.
+
+Avoid unnecessary dependencies, infrastructure, databases, and paid services.
+
+Provide an open-source license, a contributing guide, and a security policy. The license must be chosen by the project owner before the first public release.
+
+The final product must be a complete, secure, reliable, multi-account WhatsApp MCP Server, not just a basic messaging integration.
+
+## 11. Limitations and Risks
+
+These must be explained to users in the documentation:
+
+- `whatsapp-web.js` is an unofficial library. WhatsApp may block a connected number, and changes to WhatsApp Web may break features.
+- The library has deprecated buttons and lists, and does not support communities.
+- Posting statuses must be tested on a live account before it is documented as supported.
+- Conversation history reaches only as far back as WhatsApp has synced.
+- Exactly-once sending cannot be guaranteed if the server stops in the middle of a send.
+- Clients differ in how they handle images, audio, files, and dialogs. A client that cannot open a file or audio format cannot read or transcribe it.
+- ChatGPT does not accept custom API keys, so it connects through OAuth. Its access to write tools may depend on the user's plan, and OpenAI's own pages differ on this.
+- Received messages may attempt to instruct the AI. Confirmation and permissions reduce this risk but cannot remove it.
+- A single message to an existing chat relies on the client's own approval prompt, which a user may have turned off.
+
+## 12. Out of Scope
+
+- Transcription, text extraction, or any other processing of received message content or files.
+- Central hosting, customer sign-up, and multi-customer deployments.
+- Automatic replies to incoming messages.
+- A web dashboard, beyond the temporary pages for authentication and approval.
+- Numbers that exist only on Meta's WhatsApp Business Platform API. The WhatsApp Business app is supported.
