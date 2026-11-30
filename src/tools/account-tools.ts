@@ -9,6 +9,9 @@ import { jsonResult, runTool } from "./tool-result.js";
 /** Shorter than the 60 seconds after which some clients give up on a tool. */
 const SIGN_IN_WAIT_MS = 40_000;
 
+/** WhatsApp replaces its first code after 60 seconds and every later one after 20. */
+const CODE_LIFETIME_MS = 60_000;
+
 const accountId = z.string().max(64).describe("ID of the account, as returned by wa_list_accounts");
 
 const accountSchema = z.object({
@@ -39,12 +42,7 @@ async function signInResult(state: SignInState): Promise<CallToolResult> {
       return {
         content: [
           { type: "image", data: image.toString("base64"), mimeType: "image/png" },
-          {
-            type: "text",
-            text:
-              "Show this QR code to the owner. On the phone: WhatsApp, Linked devices, Link a device. " +
-              "The code changes every 20 to 60 seconds, so call this tool again if it has expired.",
-          },
+          { type: "text", text: codeHelp(state.ageMs) },
         ],
       };
     }
@@ -59,6 +57,21 @@ async function signInResult(state: SignInState): Promise<CallToolResult> {
           : PROBLEM_HELP[state.problem],
       );
   }
+}
+
+function codeHelp(ageMs: number): string {
+  const seconds = Math.floor(ageMs / 1000);
+  const age =
+    ageMs < CODE_LIFETIME_MS
+      ? `This code arrived ${seconds} seconds ago. WhatsApp replaces it after 20 to 60 seconds, so call this tool again if it is rejected.`
+      : `No new code has arrived for ${seconds} seconds, so WhatsApp may have replaced this one. ` +
+        "This happens when the server is short of processor or memory. If the phone rejects it, " +
+        "call wa_disconnect_account and then wa_connect_account for a new code.";
+  return (
+    "Show this QR code to the owner now. On the phone: WhatsApp, Linked devices, Link a device. " +
+    `${age} After the scan, signing in can take a few minutes on a small server: ` +
+    "call wa_list_accounts until the account is connected."
+  );
 }
 
 function text(message: string): CallToolResult {
