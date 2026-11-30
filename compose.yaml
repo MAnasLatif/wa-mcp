@@ -6,7 +6,6 @@ services:
     image: wa-mcp:local
     env_file: .env
     environment:
-      CHROME_PATH: /usr/local/bin/chromium-background
       DATA_DIRECTORY: /data
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"

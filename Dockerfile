@@ -27,11 +27,9 @@ RUN apt-get update \
   && chown node:node /data
 # With a tenth of a processor, the browser took all of it while loading, and the server
 # missed its health checks for three minutes. A lower priority keeps the server answering.
-# The default profile of container runtimes blocks the namespaces that the sandbox of
-# Chromium needs. Set CHROME_SANDBOX=on where the host allows them. See decision D13.
+# The server finds this wrapper itself, and checks at startup whether the host allows the
+# sandbox of Chromium. See decision D23.
 ENV NODE_ENV=production \
-  CHROME_PATH=/usr/local/bin/chromium-background \
-  CHROME_SANDBOX=off \
   DATA_DIRECTORY=/data \
   PORT=3000
 WORKDIR /app
