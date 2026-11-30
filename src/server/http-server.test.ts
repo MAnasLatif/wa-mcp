@@ -58,10 +58,16 @@ describe("createHttpServer", () => {
   });
 
   it("reveals nothing when a response fails after it has started", async () => {
+    // The second chunk is requested only after the first one has been read.
+    let chunks = 0;
     const body = new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode("started"));
-        setTimeout(() => controller.error(new Error("private detail of the failure")), 20);
+      pull(controller) {
+        chunks += 1;
+        if (chunks === 1) {
+          controller.enqueue(new TextEncoder().encode("started"));
+        } else {
+          controller.error(new Error("private detail of the failure"));
+        }
       },
     });
 
