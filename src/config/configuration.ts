@@ -56,14 +56,13 @@ const environmentSchema = z.object({
   }),
   PORT: portSchema.default(3000),
   PUBLIC_URL: publicUrlSchema,
-  // The characters of a bearer token, so that hosts such as Render can generate it.
+  // The characters of a bearer token, so that hosts can generate it.
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
   CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
   CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
   CHROME_LOW_MEMORY: z.enum(["on", "off"], { error: "must be on or off" }).default("off"),
-  KEEP_AWAKE: z.enum(["on", "off"], { error: "must be on or off" }).default("off"),
   DATA_DIRECTORY: z
     .string()
     .default(".wwebjs_auth")
@@ -109,10 +108,8 @@ export interface Configuration {
   readonly chromePath: string;
   /** Off where the host blocks the namespaces that the sandbox of Chromium needs, as in most containers. */
   readonly chromeSandbox: boolean;
-  /** Runs Chromium in one process, so that one account fits into 512 MB, as on Render's free plan. */
+  /** Runs Chromium in one process, so that one account fits into 512 MB. */
   readonly chromeLowMemory: boolean;
-  /** Requests the public health check every five minutes, so that a free service on Render does not sleep. */
-  readonly keepAwake: boolean;
   readonly dataDirectory: string;
   readonly r2: R2Configuration | undefined;
   readonly sessionEncryptionKey: Buffer;
@@ -137,11 +134,6 @@ function readVariables(source: NodeJS.ProcessEnv): Partial<Record<VariableName, 
     if (value) {
       variables[name] = value;
     }
-  }
-  // Render provides the public address of a service, so that it need not be set by hand.
-  const renderUrl = source["RENDER_EXTERNAL_URL"]?.trim();
-  if (variables.PUBLIC_URL === undefined && renderUrl) {
-    variables.PUBLIC_URL = renderUrl;
   }
   return variables;
 }
@@ -183,7 +175,6 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     chromePath: parsed.CHROME_PATH,
     chromeSandbox: parsed.CHROME_SANDBOX === "on",
     chromeLowMemory: parsed.CHROME_LOW_MEMORY === "on",
-    keepAwake: parsed.KEEP_AWAKE === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
     r2:
       parsed.R2_ACCOUNT_ID &&

@@ -45,7 +45,6 @@ describe("loadConfiguration", () => {
       chromePath: "/usr/bin/chromium",
       chromeSandbox: true,
       chromeLowMemory: false,
-      keepAwake: false,
       dataDirectory: "/data",
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
@@ -117,9 +116,15 @@ describe("loadConfiguration", () => {
     ]);
   });
 
-  it("reads KEEP_AWAKE", () => {
-    expect(loadConfiguration({ ...validVariables(), KEEP_AWAKE: "on" }).keepAwake).toBe(true);
-    expect(problemsWith({ KEEP_AWAKE: "true" })).toEqual(["KEEP_AWAKE must be on or off"]);
+  it("ignores variables that it no longer reads", () => {
+    const variables: NodeJS.ProcessEnv = {
+      ...validVariables(),
+      KEEP_AWAKE: "on",
+      RENDER_EXTERNAL_URL: "https://wa-mcp.onrender.com",
+    };
+
+    expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
+    expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 
   it("rejects another value of CHROME_SANDBOX", () => {
@@ -231,19 +236,6 @@ describe("loadConfiguration", () => {
     "abc.DEF_123~+/-".repeat(3),
   ])("accepts the access token %s", (token) => {
     expect(problemsWith({ MCP_ACCESS_TOKEN: token })).toEqual([]);
-  });
-
-  it("uses the address that Render provides when PUBLIC_URL is not set", () => {
-    const variables: NodeJS.ProcessEnv = {
-      ...validVariables(),
-      RENDER_EXTERNAL_URL: "https://wa-mcp.onrender.com",
-    };
-    delete variables["PUBLIC_URL"];
-
-    expect(loadConfiguration(variables).publicUrl).toEqual(new URL("https://wa-mcp.onrender.com"));
-    expect(
-      loadConfiguration({ ...variables, PUBLIC_URL: "https://wa.example.com" }).publicUrl.hostname,
-    ).toBe("wa.example.com");
   });
 
   it("never includes a value in the error", () => {
