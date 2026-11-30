@@ -1,0 +1,149 @@
+import { EventEmitter } from "node:events";
+import { tmpdir } from "node:os";
+import { describe, expect, it, vi } from "vitest";
+import { createWebSessionFactory, toCloseReason, WebSession } from "./web-session.js";
+
+class FakeBrowser extends EventEmitter {
+  readonly kill = vi.fn(() => true);
+  readonly process = () => ({ kill: this.kill });
+}
+
+class FakeClient extends EventEmitter {
+  pupBrowser: FakeBrowser | undefined;
+  readonly initialize = vi.fn(async () => {
+    this.pupBrowser = new FakeBrowser();
+  });
+  readonly destroy = vi.fn(async () => undefined);
+}
+
+function create(client = new FakeClient()) {
+  const events = { onQrCode: vi.fn(), onSigningIn: vi.fn(), onReady: vi.fn(), onClosed: vi.fn() };
+  return { client, events, session: new WebSession(client, events, { openMs: 50, closeMs: 50 }) };
+}
+
+const never = () => new Promise<never>(() => undefined);
+
+describe("toCloseReason", () => {
+  it.each([
+    ["LOGOUT", "signed_out"],
+    ["UNPAIRED", "signed_out"],
+    ["UNPAIRED_IDLE", "signed_out"],
+    ["Max qrcode retries reached", "sign_in_expired"],
+    ["CONFLICT", "conflict"],
+    ["PROXYBLOCK", "connection_lost"],
+    [undefined, "connection_lost"],
+  ])("turns %s into %s", (reason, expected) => {
+    expect(toCloseReason(reason)).toBe(expected);
+  });
+});
+
+describe("WebSession", () => {
+  it("reports the events of the client", () => {
+    const { client, events } = create();
+
+    client.emit("qr", "code");
+    client.emit("authenticated");
+    client.emit("ready");
+    client.emit("disconnected", "CONFLICT");
+    client.emit("auth_failure", "private detail");
+
+    expect(events.onQrCode).toHaveBeenCalledWith("code");
+    expect(events.onSigningIn).toHaveBeenCalledOnce();
+    expect(events.onReady).toHaveBeenCalledOnce();
+    expect(events.onClosed.mock.calls).toEqual([["conflict"], ["signed_out"]]);
+  });
+
+  it("reports a browser that crashes", async () => {
+    const { client, events, session } = create();
+    await session.start();
+
+    client.pupBrowser?.emit("disconnected");
+
+    expect(events.onClosed).toHaveBeenCalledExactlyOnceWith("connection_lost");
+  });
+
+  it("does not report a browser that it closes itself", async () => {
+    const { client, events, session } = create();
+    await session.start();
+    client.destroy.mockImplementation(async () => {
+      client.pupBrowser?.emit("disconnected");
+      return undefined;
+    });
+
+    await session.stop();
+
+    expect(events.onClosed).not.toHaveBeenCalled();
+  });
+
+  it("passes on a failed start", async () => {
+    const { client, session } = create();
+    client.initialize.mockRejectedValue(new Error("no browser"));
+
+    await expect(session.start()).rejects.toThrow("no browser");
+    await session.stop();
+  });
+
+  it("closes once, also when asked twice or when closing fails", async () => {
+    const { client, session } = create();
+    await session.start();
+    client.destroy.mockRejectedValue(new Error("already closed"));
+
+    await session.stop();
+    const calls = client.destroy.mock.calls.length;
+    await session.stop();
+
+    expect(client.destroy).toHaveBeenCalledTimes(calls);
+  });
+
+  it("closes a browser that appears after closing was requested", async () => {
+    const { client, session } = create();
+    let open = false;
+    client.initialize.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      open = true;
+    });
+    client.destroy.mockImplementation(async () => {
+      open = false;
+      return undefined;
+    });
+    const starting = session.start();
+
+    await session.stop();
+    await starting;
+
+    expect(open).toBe(false);
+  });
+
+  it("does not wait forever for a start that hangs", async () => {
+    const { client, session } = create();
+    client.initialize.mockImplementation(never);
+    session.start().catch(() => undefined);
+
+    await session.stop();
+
+    expect(client.destroy).toHaveBeenCalled();
+  });
+
+  it("ends the browser process when closing hangs", async () => {
+    const { client, session } = create();
+    await session.start();
+    client.destroy.mockImplementation(never);
+
+    await session.stop();
+
+    expect(client.pupBrowser?.kill).toHaveBeenCalledWith("SIGKILL");
+  });
+});
+
+describe("createWebSessionFactory", () => {
+  it("fails to start without a browser, and can still be stopped", async () => {
+    const events = { onQrCode: vi.fn(), onSigningIn: vi.fn(), onReady: vi.fn(), onClosed: vi.fn() };
+    const session = createWebSessionFactory({
+      chromePath: "/nonexistent/chrome",
+      dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,
+    })("acc_test", events);
+
+    await expect(session.start()).rejects.toThrow();
+    await session.stop();
+  });
+});
