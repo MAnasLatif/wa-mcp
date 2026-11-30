@@ -13,10 +13,6 @@ function validVariables(): NodeJS.ProcessEnv {
     MCP_ACCESS_TOKEN: ACCESS_TOKEN,
     CHROME_PATH: "/usr/bin/chromium",
     DATA_DIRECTORY: "/data",
-    R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-    R2_BUCKET: "wa-sessions",
-    R2_ACCESS_KEY_ID: "example-access-key-id",
-    R2_SECRET_ACCESS_KEY: "example-secret-access-key",
     SESSION_ENCRYPTION_KEY: KEY_BYTES.toString("base64"),
   };
 }
@@ -46,12 +42,6 @@ describe("loadConfiguration", () => {
       chromeSandbox: true,
       chromeLowMemory: false,
       dataDirectory: "/data",
-      r2: {
-        accountId: "0123456789abcdef0123456789abcdef",
-        bucket: "wa-sessions",
-        accessKeyId: "example-access-key-id",
-        secretAccessKey: "example-secret-access-key",
-      },
       sessionEncryptionKey: KEY_BYTES,
     });
   });
@@ -72,27 +62,6 @@ describe("loadConfiguration", () => {
 
   it.each(["chromium", "./chromium", "bin/chromium"])("rejects browser path %s", (path) => {
     expect(problemsWith({ CHROME_PATH: path })).toEqual(["CHROME_PATH must be an absolute path"]);
-  });
-
-  it("accepts a configuration without R2, until session storage uses it", () => {
-    const variables = validVariables();
-    for (const name of ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]) {
-      delete variables[name];
-    }
-
-    expect(loadConfiguration(variables).r2).toBeUndefined();
-  });
-
-  it("requires every R2 variable when one is set", () => {
-    const variables = validVariables();
-    delete variables["R2_BUCKET"];
-    delete variables["R2_SECRET_ACCESS_KEY"];
-
-    expect(() => loadConfiguration(variables)).toThrow(ConfigurationError);
-    expect(problemsWith({ R2_BUCKET: "", R2_SECRET_ACCESS_KEY: " " })).toEqual([
-      "R2_BUCKET is required when any R2 variable is set",
-      "R2_SECRET_ACCESS_KEY is required when any R2 variable is set",
-    ]);
   });
 
   it.each([
@@ -121,9 +90,12 @@ describe("loadConfiguration", () => {
       ...validVariables(),
       KEEP_AWAKE: "on",
       RENDER_EXTERNAL_URL: "https://wa-mcp.onrender.com",
+      R2_BUCKET: "Not A Valid Bucket",
+      R2_SECRET_ACCESS_KEY: "has spaces",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
+    expect(loadConfiguration(variables)).not.toHaveProperty("r2");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 
@@ -132,7 +104,7 @@ describe("loadConfiguration", () => {
   });
 
   it("ignores surrounding spaces", () => {
-    expect(problemsWith({ R2_BUCKET: "  wa-sessions  " })).toEqual([]);
+    expect(loadConfiguration({ ...validVariables(), PORT: "  8080  " }).port).toBe(8080);
   });
 
   it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN", "CHROME_PATH", "SESSION_ENCRYPTION_KEY"])(
@@ -208,15 +180,6 @@ describe("loadConfiguration", () => {
     ]);
   });
 
-  it.each(["ab", "Has-Capitals", "-starts-with-hyphen", "ends-with-hyphen-", "a".repeat(64)])(
-    "rejects bucket name %s",
-    (bucket) => {
-      expect(problemsWith({ R2_BUCKET: bucket })).toEqual([
-        "R2_BUCKET must be a valid R2 bucket name",
-      ]);
-    },
-  );
-
   it.each([
     "a".repeat(31),
     "a".repeat(257),
@@ -243,9 +206,6 @@ describe("loadConfiguration", () => {
       MCP_ACCESS_TOKEN: "leaked-token",
       CHROME_PATH: "leaked-path",
       PUBLIC_URL: "https://user:leaked-password@wa.example.com",
-      R2_ACCOUNT_ID: "leaked-account-id",
-      R2_ACCESS_KEY_ID: "leaked access key",
-      R2_SECRET_ACCESS_KEY: "leaked secret key",
       SESSION_ENCRYPTION_KEY: "leaked-encryption-key",
     };
 
