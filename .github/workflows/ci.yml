@@ -1,8 +1,11 @@
 name: CI
 
+# Code from a fork runs here, so use pull_request and never pull_request_target:
+# a fork then gets a read-only token and no secrets.
 on:
   push:
     branches: [main]
+  pull_request:
 
 permissions: {}
 
