@@ -1,0 +1,79 @@
+# User Flow
+
+The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Implemented:** checking the configuration. **Planned:** every other journey.
+
+## Check the configuration (implemented)
+
+1. The owner copies `.env.example` to `.env` and fills it in.
+2. The owner runs `pnpm build`, then `pnpm start`.
+3. The server prints `Configuration is valid.` and ends with exit code 0, or lists every problem by variable name and ends with exit code 1.
+
+## Connect a client (planned)
+
+1. The owner adds the address of the server to an MCP client.
+2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
+3. The owner chooses what this client may do with each account.
+
+## Connect a WhatsApp account (planned)
+
+```mermaid
+sequenceDiagram
+    actor Owner
+    participant Client as MCP client
+    participant Server
+    participant WhatsApp
+
+    Owner->>Client: Add my work number
+    Client->>Server: Add account
+    Server->>WhatsApp: Start a session
+    WhatsApp-->>Server: QR code
+    Server-->>Client: QR image and temporary page link
+    Client-->>Owner: Show the QR code or the link
+    Owner->>WhatsApp: Scan with the phone, or enter a pairing code
+    WhatsApp-->>Server: Ready
+    Server->>Server: Encrypt and back up the session
+    Client->>Server: Check status
+    Server-->>Client: Connected
+```
+
+If the code expires, the client asks for a new one. The owner never needs the hosting dashboard or a terminal.
+
+## Read (planned)
+
+1. The client asks for messages, chats or files of an account.
+2. The server checks the permissions of the client.
+3. The server returns text unchanged, and files as short-lived links or unmodified content.
+
+## Send and change (planned)
+
+```mermaid
+flowchart TD
+    request["Client requests an action and names the account"] --> allowed{"Does the client have permission?"}
+    allowed -->|No| refused["Refuse, and explain why"]
+    allowed -->|Yes| risk{"Which confirmation applies?"}
+    risk -->|"Single message, existing chat"| preview["Preview, and the client's own prompt"]
+    risk -->|"Destructive, multiple recipients or new recipient"| outside["Approval by the owner outside the conversation"]
+    preview -->|Confirmed| run["Run once"]
+    outside -->|Approved| run
+    preview -->|Declined| stopped["Nothing is sent or changed"]
+    outside -->|"Declined or expired"| stopped
+    run --> known{"Is the result known?"}
+    known -->|Yes| result["Report the result"]
+    known -->|No| unknown["Report it as unknown, and never retry"]
+```
+
+The confirmation for other changes is decided in [issue 2](https://github.com/MAnasLatif/wa-mcp/issues/2), and for status and channel posts in [issue 3](https://github.com/MAnasLatif/wa-mcp/issues/3).
+
+## Session expires (planned)
+
+1. The server notices that an account is disconnected and tries to reconnect.
+2. If WhatsApp has revoked the session, the next call for that account says that sign-in is needed.
+3. The client requests a new QR code or pairing code, and the owner signs in.
+4. Other accounts keep working.
+
+## Disconnect or remove an account (planned)
+
+- **Disconnect** stops the account and keeps its session, so that it can reconnect without a QR code.
+- **Remove** needs approval outside the conversation. It logs the account out and deletes its session and backups.

@@ -148,7 +148,7 @@ Verify actual functionality and compatibility with ChatGPT, Codex, and Claude Co
 
 Avoid unnecessary dependencies, infrastructure, databases, and paid services.
 
-Provide an open-source license, a contributing guide, and a security policy. The license must be chosen by the project owner before the first public release.
+Provide an open-source license, a contributing guide, and a security policy.
 
 The final product must be a complete, secure, reliable, multi-account WhatsApp MCP Server, not just a basic messaging integration.
 
@@ -173,3 +173,21 @@ These must be explained to users in the documentation:
 - Automatic replies to incoming messages.
 - A web dashboard, beyond the temporary pages for authentication and approval.
 - Numbers that exist only on Meta's WhatsApp Business Platform API. The WhatsApp Business app is supported.
+
+## 13. Decisions
+
+Decisions keep their number. A decision that changes is marked as replaced, and the new one gets the next number.
+
+| Number | Decision |
+|---|---|
+| D1 | The project is open source and self-hosted. Each deployment has one owner with many accounts. |
+| D2 | The server follows the MCP standard and has no behavior specific to a client's subscription or plan. |
+| D3 | Confirmation depends on risk, as described in section 8. |
+| D4 | Received content passes through unchanged. Clients do all reading and transcription. |
+| D5 | The license is MIT. |
+| D6 | The toolchain is Node.js 26, pnpm, TypeScript 7, Biome, Vitest, Lefthook and commitlint. Biome is used because `typescript-eslint` does not support TypeScript 7. |
+| D7 | Dependency versions are exact, releases younger than seven days are refused, and dependencies may not run install scripts unless listed. |
+| D8 | Configuration comes only from environment variables and is validated at startup. Errors never contain a value. |
+| D9 | Workflows run only on pushes to `main`. |
+| D10 | Pull requests are merged with a merge commit or rebased, so that each logical commit is kept. |
+| D11 | Security reports go through GitHub private vulnerability reporting. |
