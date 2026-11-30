@@ -13,6 +13,7 @@ const MAX_QR_CODES = 10;
 export interface WebSessionOptions {
   readonly chromePath: string;
   readonly dataDirectory: string;
+  readonly chromeSandbox: boolean;
 }
 
 /** The part of the whatsapp-web.js client that a session uses. */
@@ -126,6 +127,7 @@ export function createWebSessionFactory(options: WebSessionOptions): SessionFact
         puppeteer: {
           executablePath: options.chromePath,
           headless: true,
+          args: options.chromeSandbox ? [] : ["--no-sandbox"],
           // The server closes its browsers itself, after finishing the requests in progress.
           handleSIGINT: false,
           handleSIGTERM: false,

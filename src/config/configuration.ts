@@ -60,16 +60,22 @@ const environmentSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{32,256}$/, "must be 32 to 256 letters, digits, hyphens or underscores"),
   CHROME_PATH: z.string().refine(isAbsolute, "must be an absolute path"),
+  CHROME_SANDBOX: z.enum(["on", "off"], { error: "must be on or off" }).default("on"),
   DATA_DIRECTORY: z
     .string()
     .default(".wwebjs_auth")
     .transform((path) => resolve(path)),
-  R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 hexadecimal characters"),
+  // Optional until session storage uses them. Then they become required again.
+  R2_ACCOUNT_ID: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/, "must be 32 hexadecimal characters")
+    .optional(),
   R2_BUCKET: z
     .string()
-    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a valid R2 bucket name"),
-  R2_ACCESS_KEY_ID: credentialSchema,
-  R2_SECRET_ACCESS_KEY: credentialSchema,
+    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a valid R2 bucket name")
+    .optional(),
+  R2_ACCESS_KEY_ID: credentialSchema.optional(),
+  R2_SECRET_ACCESS_KEY: credentialSchema.optional(),
   SESSION_ENCRYPTION_KEY: encryptionKeySchema,
 });
 
@@ -78,19 +84,30 @@ type VariableName = keyof ParsedEnvironment;
 
 const VARIABLE_NAMES = Object.keys(environmentSchema.shape) as VariableName[];
 
+export interface R2Configuration {
+  readonly accountId: string;
+  readonly bucket: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+}
+
+const R2_NAMES = [
+  "R2_ACCOUNT_ID",
+  "R2_BUCKET",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+] as const;
+
 export interface Configuration {
   readonly environment: ParsedEnvironment["NODE_ENV"];
   readonly port: number;
   readonly publicUrl: URL;
   readonly accessToken: string;
   readonly chromePath: string;
+  /** Off where the host blocks the namespaces that the sandbox of Chromium needs, as in most containers. */
+  readonly chromeSandbox: boolean;
   readonly dataDirectory: string;
-  readonly r2: {
-    readonly accountId: string;
-    readonly bucket: string;
-    readonly accessKeyId: string;
-    readonly secretAccessKey: string;
-  };
+  readonly r2: R2Configuration | undefined;
   readonly sessionEncryptionKey: Buffer;
 }
 
@@ -136,6 +153,12 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
   }
 
   const parsed = result.data;
+  const missingR2 = R2_NAMES.filter((name) => parsed[name] === undefined);
+  if (missingR2.length > 0 && missingR2.length < R2_NAMES.length) {
+    throw new ConfigurationError(
+      missingR2.map((name) => `${name} is required when any R2 variable is set`),
+    );
+  }
   if (parsed.NODE_ENV === "production" && parsed.PUBLIC_URL.protocol !== "https:") {
     throw new ConfigurationError(["PUBLIC_URL must use https in production"]);
   }
@@ -146,13 +169,20 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
     chromePath: parsed.CHROME_PATH,
+    chromeSandbox: parsed.CHROME_SANDBOX === "on",
     dataDirectory: parsed.DATA_DIRECTORY,
-    r2: {
-      accountId: parsed.R2_ACCOUNT_ID,
-      bucket: parsed.R2_BUCKET,
-      accessKeyId: parsed.R2_ACCESS_KEY_ID,
-      secretAccessKey: parsed.R2_SECRET_ACCESS_KEY,
-    },
+    r2:
+      parsed.R2_ACCOUNT_ID &&
+      parsed.R2_BUCKET &&
+      parsed.R2_ACCESS_KEY_ID &&
+      parsed.R2_SECRET_ACCESS_KEY
+        ? {
+            accountId: parsed.R2_ACCOUNT_ID,
+            bucket: parsed.R2_BUCKET,
+            accessKeyId: parsed.R2_ACCESS_KEY_ID,
+            secretAccessKey: parsed.R2_SECRET_ACCESS_KEY,
+          }
+        : undefined,
     sessionEncryptionKey: parsed.SESSION_ENCRYPTION_KEY,
   };
 }

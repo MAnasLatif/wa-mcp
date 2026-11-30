@@ -43,6 +43,7 @@ describe("loadConfiguration", () => {
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
       chromePath: "/usr/bin/chromium",
+      chromeSandbox: true,
       dataDirectory: "/data",
       r2: {
         accountId: "0123456789abcdef0123456789abcdef",
@@ -72,34 +73,61 @@ describe("loadConfiguration", () => {
     expect(problemsWith({ CHROME_PATH: path })).toEqual(["CHROME_PATH must be an absolute path"]);
   });
 
+  it("accepts a configuration without R2, until session storage uses it", () => {
+    const variables = validVariables();
+    for (const name of ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]) {
+      delete variables[name];
+    }
+
+    expect(loadConfiguration(variables).r2).toBeUndefined();
+  });
+
+  it("requires every R2 variable when one is set", () => {
+    const variables = validVariables();
+    delete variables["R2_BUCKET"];
+    delete variables["R2_SECRET_ACCESS_KEY"];
+
+    expect(() => loadConfiguration(variables)).toThrow(ConfigurationError);
+    expect(problemsWith({ R2_BUCKET: "", R2_SECRET_ACCESS_KEY: " " })).toEqual([
+      "R2_BUCKET is required when any R2 variable is set",
+      "R2_SECRET_ACCESS_KEY is required when any R2 variable is set",
+    ]);
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("reads CHROME_SANDBOX=%s", (value, expected) => {
+    expect(loadConfiguration({ ...validVariables(), CHROME_SANDBOX: value }).chromeSandbox).toBe(
+      expected,
+    );
+  });
+
+  it("rejects another value of CHROME_SANDBOX", () => {
+    expect(problemsWith({ CHROME_SANDBOX: "no" })).toEqual(["CHROME_SANDBOX must be on or off"]);
+  });
+
   it("ignores surrounding spaces", () => {
     expect(problemsWith({ R2_BUCKET: "  wa-sessions  " })).toEqual([]);
   });
 
-  it.each([
-    "NODE_ENV",
-    "PUBLIC_URL",
-    "MCP_ACCESS_TOKEN",
-    "CHROME_PATH",
-    "R2_ACCOUNT_ID",
-    "R2_BUCKET",
-    "R2_ACCESS_KEY_ID",
-    "R2_SECRET_ACCESS_KEY",
-    "SESSION_ENCRYPTION_KEY",
-  ])("requires %s", (name) => {
-    const variables = validVariables();
-    delete variables[name];
+  it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN", "CHROME_PATH", "SESSION_ENCRYPTION_KEY"])(
+    "requires %s",
+    (name) => {
+      const variables = validVariables();
+      delete variables[name];
 
-    expect(() => loadConfiguration(variables)).toThrow(`${name} is required`);
-    expect(problemsWith({ [name]: "" })).toEqual([`${name} is required`]);
-    expect(problemsWith({ [name]: "   " })).toEqual([`${name} is required`]);
-  });
+      expect(() => loadConfiguration(variables)).toThrow(`${name} is required`);
+      expect(problemsWith({ [name]: "" })).toEqual([`${name} is required`]);
+      expect(problemsWith({ [name]: "   " })).toEqual([`${name} is required`]);
+    },
+  );
 
   it("reports every problem at once", () => {
-    expect(problemsWith({ R2_BUCKET: "", PORT: "0", NODE_ENV: "test" })).toEqual([
+    expect(problemsWith({ PUBLIC_URL: "", PORT: "0", NODE_ENV: "test" })).toEqual([
       "NODE_ENV must be development, staging or production",
       "PORT must be a number from 1 to 65535",
-      "R2_BUCKET is required",
+      "PUBLIC_URL is required",
     ]);
   });
 
