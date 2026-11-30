@@ -85,12 +85,13 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 
 ## Session storage
 
-The design works around three behaviors of RemoteAuth in whatsapp-web.js 1.34.8:
+The design works around four behaviors of RemoteAuth in whatsapp-web.js 1.34.8:
 
 | Library behavior | Design |
 |---|---|
 | Deletes the stored session on several connection states, including conflict | The store keeps recoverable copies, and deletes them only on removal or a confirmed logout |
 | Does not catch a failed periodic backup, which would end the process | The store never rejects a backup. It records the failure and reports it |
+| Reports a session as restored before every file is written, so the browser can open an incomplete one | The restore waits until every file is closed, and checks the result before the browser starts |
 | Makes no backup on shutdown, and the first one only 60 seconds after login | A clean shutdown backs up every session that is ready |
 
 Only one copy of an account may run. Before an account starts, the server takes a lease in R2 with a conditional write, which R2 evaluates atomically. Without the lease it does not start the account.
