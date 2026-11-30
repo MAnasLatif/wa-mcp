@@ -8,6 +8,8 @@ export type LogFields = Readonly<Record<string, string | number | boolean>>;
  */
 export interface Logger {
   info(event: string, fields?: LogFields): void;
+  /** Something works, but less well or less safely than it should. */
+  warn(event: string, fields?: LogFields): void;
   error(event: string, fields?: LogFields): void;
 }
 
@@ -32,6 +34,7 @@ export function createLogger(output: Pick<Writable, "write">): Logger {
   };
   return {
     info: (event, fields) => write("info", event, fields),
+    warn: (event, fields) => write("warn", event, fields),
     error: (event, fields) => write("error", event, fields),
   };
 }

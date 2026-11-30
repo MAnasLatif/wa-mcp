@@ -8,19 +8,18 @@ import type {
   SessionFactory,
   WhatsAppSession,
 } from "../accounts/session.js";
+import type { Browser } from "./browser.js";
 
 /** Stops offering codes after a few minutes, so that a forgotten sign-in does not keep a browser open. */
 const MAX_QR_CODES = 10;
 const LOAD_TIMEOUT_MS = 300_000;
 
-export interface WebSessionOptions {
-  readonly chromePath: string;
+export interface WebSessionOptions extends Browser {
   readonly dataDirectory: string;
-  readonly chromeSandbox: boolean;
 }
 
-export function chromeArguments(options: Pick<WebSessionOptions, "chromeSandbox">): string[] {
-  return options.chromeSandbox ? [] : ["--no-sandbox"];
+export function chromeArguments(options: Pick<Browser, "sandbox">): string[] {
+  return options.sandbox ? [] : ["--no-sandbox"];
 }
 
 /** The part of the whatsapp-web.js client that a session uses. */
@@ -153,7 +152,7 @@ export function createWebSessionFactory(options: WebSessionOptions): SessionFact
           dataPath: options.dataDirectory,
         }),
         puppeteer: {
-          executablePath: options.chromePath,
+          executablePath: options.path,
           headless: true,
           args: chromeArguments(options),
           // The server closes its browsers itself, after finishing the requests in progress.

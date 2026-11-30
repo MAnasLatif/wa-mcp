@@ -9,7 +9,6 @@ function validVariables(): NodeJS.ProcessEnv {
     PORT: "8080",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: ACCESS_TOKEN,
-    CHROME_PATH: "/usr/bin/chromium",
     DATA_DIRECTORY: "/data",
   };
 }
@@ -35,8 +34,6 @@ describe("loadConfiguration", () => {
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
-      chromePath: "/usr/bin/chromium",
-      chromeSandbox: true,
       dataDirectory: "/data",
     });
   });
@@ -55,19 +52,6 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables).dataDirectory).toBe(`${process.cwd()}/.wwebjs_auth`);
   });
 
-  it.each(["chromium", "./chromium", "bin/chromium"])("rejects browser path %s", (path) => {
-    expect(problemsWith({ CHROME_PATH: path })).toEqual(["CHROME_PATH must be an absolute path"]);
-  });
-
-  it.each([
-    ["on", true],
-    ["off", false],
-  ])("reads CHROME_SANDBOX=%s", (value, expected) => {
-    expect(loadConfiguration({ ...validVariables(), CHROME_SANDBOX: value }).chromeSandbox).toBe(
-      expected,
-    );
-  });
-
   it("ignores variables that it no longer reads", () => {
     const variables: NodeJS.ProcessEnv = {
       ...validVariables(),
@@ -77,24 +61,24 @@ describe("loadConfiguration", () => {
       R2_SECRET_ACCESS_KEY: "has spaces",
       SESSION_ENCRYPTION_KEY: "not a key",
       CHROME_LOW_MEMORY: "yes",
+      CHROME_PATH: "relative/path",
+      CHROME_SANDBOX: "maybe",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
     expect(loadConfiguration(variables)).not.toHaveProperty("r2");
     expect(loadConfiguration(variables)).not.toHaveProperty("sessionEncryptionKey");
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeLowMemory");
+    expect(loadConfiguration(variables)).not.toHaveProperty("chromePath");
+    expect(loadConfiguration(variables)).not.toHaveProperty("chromeSandbox");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
-  });
-
-  it("rejects another value of CHROME_SANDBOX", () => {
-    expect(problemsWith({ CHROME_SANDBOX: "no" })).toEqual(["CHROME_SANDBOX must be on or off"]);
   });
 
   it("ignores surrounding spaces", () => {
     expect(loadConfiguration({ ...validVariables(), PORT: "  8080  " }).port).toBe(8080);
   });
 
-  it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN", "CHROME_PATH"])("requires %s", (name) => {
+  it.each(["NODE_ENV", "PUBLIC_URL", "MCP_ACCESS_TOKEN"])("requires %s", (name) => {
     const variables = validVariables();
     delete variables[name];
 
@@ -177,7 +161,7 @@ describe("loadConfiguration", () => {
   it("never includes a value in the error", () => {
     const secrets = {
       MCP_ACCESS_TOKEN: "leaked-token",
-      CHROME_PATH: "leaked-path",
+      PORT: "leaked-port",
       PUBLIC_URL: "https://user:leaked-password@wa.example.com",
       NODE_ENV: "leaked-environment",
     };

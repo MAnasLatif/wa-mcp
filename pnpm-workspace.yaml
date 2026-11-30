@@ -8,7 +8,7 @@ minimumReleaseAge: 10080
 # No dependency may run an install script unless it is listed as true.
 allowBuilds:
   lefthook: false
-  # Downloads a browser. The server uses the one named by CHROME_PATH.
+  # Downloads a browser. The server finds an installed Google Chrome or Chromium instead.
   puppeteer: false
 
 # whatsapp-web.js depends on older releases with known vulnerabilities.

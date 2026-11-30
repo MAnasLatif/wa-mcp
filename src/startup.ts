@@ -1,14 +1,14 @@
-import { accessSync, constants, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
-import { ConfigurationError, loadConfiguration } from "./config/configuration.js";
+import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
+import { type Browser, detectBrowser } from "./whatsapp/browser.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
 
 export const SHUTDOWN_GRACE_MS = 3_000;
@@ -28,21 +28,24 @@ export interface StartOptions {
   readonly shutdownGraceMs?: number;
   /** Replaces WhatsApp Web, so that tests need no browser. */
   readonly createSession?: SessionFactory;
+  /** Replaces the browser that the server finds, so that tests need none. */
+  readonly browser?: Browser;
   /** Replaces how often the lock of the data volume is renewed, and when it expires. */
   readonly lockTimings?: LockTimings;
 }
 
-/** Fails at startup, because otherwise the owner learns of it only when connecting an account. */
-function assertExecutable(path: string): void {
-  try {
-    accessSync(path, constants.X_OK);
-    if (statSync(path).isFile()) {
-      return;
-    }
-  } catch {
-    // Reported below.
+/**
+ * Finds the browser at startup, because otherwise the owner learns of a missing one only when
+ * connecting an account. The sandbox stays on wherever the host allows it.
+ */
+async function prepareBrowser(logger: Logger, browser?: Browser): Promise<Browser> {
+  const found = browser ?? (await detectBrowser());
+  if (found.sandbox) {
+    logger.info("browser.sandbox", { sandbox: "on" });
+  } else {
+    logger.warn("browser.sandbox", { sandbox: "off", reason: "the host blocks it" });
   }
-  throw new ConfigurationError(["CHROME_PATH must point to an executable file"]);
+  return found;
 }
 
 /**
@@ -50,6 +53,7 @@ function assertExecutable(path: string): void {
  *
  * @throws {ConfigurationError} when a variable is missing or invalid
  * @throws {VolumeInUseError} when another server uses the data volume
+ * @throws {BrowserNotFoundError} when no browser is installed
  */
 export async function start(
   variables: NodeJS.ProcessEnv,
@@ -57,9 +61,12 @@ export async function start(
   options: StartOptions = {},
 ): Promise<RunningServer> {
   const configuration = loadConfiguration(variables);
-  if (options.createSession === undefined) {
-    assertExecutable(configuration.chromePath);
-  }
+  const createSession =
+    options.createSession ??
+    createWebSessionFactory({
+      ...(await prepareBrowser(logger, options.browser)),
+      dataDirectory: configuration.dataDirectory,
+    });
   await prepareDataDirectory(configuration.dataDirectory);
   let signalLost = (): void => undefined;
   const volumeLost = new Promise<void>((resolve) => {
@@ -74,7 +81,7 @@ export async function start(
     options.lockTimings,
   );
   const accounts = new AccountManager(
-    options.createSession ?? createWebSessionFactory(configuration),
+    createSession,
     new FileAccountStore(configuration.dataDirectory),
     logger,
   );

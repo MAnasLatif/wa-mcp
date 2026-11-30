@@ -50,7 +50,7 @@ src/
 
 ## Setup
 
-You need [Git](https://git-scm.com), [Node.js 26](https://nodejs.org), [pnpm](https://pnpm.io/installation), and Google Chrome or Chromium. pnpm switches to the version this project pins.
+You need [Git](https://git-scm.com), [Node.js 26](https://nodejs.org), [pnpm](https://pnpm.io/installation), and Google Chrome or Chromium. The server finds the browser itself. pnpm switches to the version this project pins.
 
 ```bash
 git clone https://github.com/MAnasLatif/wa-mcp.git
@@ -84,7 +84,7 @@ You need Docker. Fill in `.env` as above, then start the server:
 docker compose up --detach --build
 ```
 
-The image brings its own Chromium, so `CHROME_PATH` and `DATA_DIRECTORY` from `.env` are replaced. Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
+The image brings its own Chromium, and `DATA_DIRECTORY` from `.env` is replaced by the volume. Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
 
 Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
 

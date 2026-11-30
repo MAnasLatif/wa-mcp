@@ -3,11 +3,16 @@ import { ConfigurationError } from "./config/configuration.js";
 import { createLogger, errorFields } from "./logging/logger.js";
 import { start } from "./startup.js";
 import { VolumeInUseError } from "./storage/volume-lock.js";
+import { BrowserNotFoundError } from "./whatsapp/browser.js";
 
 const logger = createLogger(process.stderr);
 
 function explain(error: unknown): string {
-  if (error instanceof ConfigurationError || error instanceof VolumeInUseError) {
+  if (
+    error instanceof ConfigurationError ||
+    error instanceof VolumeInUseError ||
+    error instanceof BrowserNotFoundError
+  ) {
     return error.message;
   }
   const code = error instanceof Error && "code" in error ? String(error.code) : "unknown";
