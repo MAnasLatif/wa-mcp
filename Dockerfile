@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
+
+FROM ${NODE_IMAGE} AS base
+RUN npm install --global --no-fund --no-audit pnpm@12.22.0
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+FROM base AS build
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN pnpm exec tsc --project tsconfig.build.json --sourceMap false
+
+FROM base AS production-dependencies
+RUN pnpm install --frozen-lockfile --ignore-scripts --prod
+
+FROM ${NODE_IMAGE} AS runtime
+# tini forwards signals and collects the processes that every browser leaves behind.
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends chromium tini \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir /data \
+  && chown node:node /data
+# The default profile of container runtimes blocks the namespaces that the sandbox of
+# Chromium needs. Set CHROME_SANDBOX=on where the host allows them. See decision D13.
+ENV NODE_ENV=production \
+  CHROME_PATH=/usr/bin/chromium \
+  CHROME_SANDBOX=off \
+  DATA_DIRECTORY=/data \
+  PORT=3000
+WORKDIR /app
+COPY --from=production-dependencies /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY package.json ./
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "--eval", "fetch(`http://127.0.0.1:${process.env.PORT}/healthz`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "dist/main.js"]

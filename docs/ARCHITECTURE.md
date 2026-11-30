@@ -106,7 +106,18 @@ Development, staging and production use separate R2 buckets, encryption keys and
 
 ## Deployment
 
-Planned in [issue 4](https://github.com/MAnasLatif/wa-mcp/issues/4). Deployment and rollback are documented here before the first release.
+The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/healthz`. `compose.yaml` runs the image with the limits of Render's free plan, without capabilities, and with a volume for the browser profiles.
+
+The default profile of container runtimes blocks the user namespaces that the sandbox of Chromium needs, and its setuid helper fails without extra capabilities. The image therefore sets `CHROME_SANDBOX=off` (decision D13). Where the host allows user namespaces, `CHROME_SANDBOX=on` restores the sandbox.
+
+Measured with one account before signing in:
+
+| Processor | Memory limit | Until the QR code | Highest memory |
+|---|---|---|---|
+| 1 | 512 MB | 14 s | 490 MB |
+| 0.1 | 512 MB | 253 s | 447 MB |
+
+The server alone uses about 60 MB. Signing in loads the chats and needs more memory, which is not measured yet. Rollback is documented before the first release.
 
 ## Recovery
 

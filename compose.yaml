@@ -1,0 +1,22 @@
+# Runs the image with the limits of Render's free plan: 512 MB of memory and 0.1 processor.
+services:
+  wa-mcp:
+    build: .
+    image: wa-mcp:local
+    env_file: .env
+    environment:
+      CHROME_PATH: /usr/bin/chromium
+      DATA_DIRECTORY: /data
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+    volumes:
+      - sessions:/data
+    mem_limit: 512m
+    cpus: ${CPUS:-0.1}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+volumes:
+  sessions:

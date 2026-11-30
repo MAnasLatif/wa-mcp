@@ -9,10 +9,12 @@ import type {
 
 /** Stops offering codes after a few minutes, so that a forgotten sign-in does not keep a browser open. */
 const MAX_QR_CODES = 10;
+const LOAD_TIMEOUT_MS = 300_000;
 
 export interface WebSessionOptions {
   readonly chromePath: string;
   readonly dataDirectory: string;
+  readonly chromeSandbox: boolean;
 }
 
 /** The part of the whatsapp-web.js client that a session uses. */
@@ -126,12 +128,16 @@ export function createWebSessionFactory(options: WebSessionOptions): SessionFact
         puppeteer: {
           executablePath: options.chromePath,
           headless: true,
+          args: options.chromeSandbox ? [] : ["--no-sandbox"],
           // The server closes its browsers itself, after finishing the requests in progress.
           handleSIGINT: false,
           handleSIGTERM: false,
           handleSIGHUP: false,
         },
         qrMaxRetries: MAX_QR_CODES,
+        // A host with a tenth of a processor needs minutes to load WhatsApp Web, and the
+        // library gives up after 30 seconds by default.
+        authTimeoutMs: LOAD_TIMEOUT_MS,
         webVersionCache: { type: "none" },
       }),
       events,

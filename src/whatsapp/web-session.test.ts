@@ -141,6 +141,7 @@ describe("createWebSessionFactory", () => {
     const session = createWebSessionFactory({
       chromePath: "/nonexistent/chrome",
       dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,
+      chromeSandbox: true,
     })("acc_test", events);
 
     await expect(session.start()).rejects.toThrow();
