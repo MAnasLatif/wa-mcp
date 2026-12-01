@@ -49,7 +49,7 @@ describe("browser", () => {
       for (const path of [join(directory, "missing"), notExecutable, folder]) {
         expect(() => findBrowserPath(path)).toThrow(BrowserNotFoundError);
       }
-      expect(new BrowserNotFoundError().message).toContain("docker compose up");
+      expect(new BrowserNotFoundError().message).toContain("Docker Compose");
     });
   });
 

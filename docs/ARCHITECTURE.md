@@ -395,6 +395,16 @@ Development, staging and production use separate volumes, tokens and WhatsApp nu
 
 The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image without capabilities, with no swap, with the volume `sessions` for the accounts, and with a memory limit of `MEMORY`, 1536 MB by default.
 
+There is one Compose file for each way to run the server (decision D33), all in the repository root:
+
+| File | Image | Also starts | Use |
+|---|---|---|---|
+| `compose.yaml` | Published, `ghcr.io/manaslatif/wa-mcp`, or the version in `IMAGE` | Caddy | A server, without the source |
+| `compose.dev.yaml` | Built from the source, `wa-mcp:local` | Nothing | Development at `http://localhost:3000` |
+| `compose.tunnel.yaml` | Built from the source, `wa-mcp:local` | `cloudflared` | A test with Claude on a computer |
+
+`compose.dev.yaml` extends the server of `compose.yaml`, and `compose.tunnel.yaml` extends that of `compose.dev.yaml`, so the server's settings are written once. All three belong to the Compose project of their folder and share its volume `sessions`, so switching keeps the accounts; the volume lock lets only one run at a time. A test checks that the README shows `compose.yaml` exactly, that it needs no source, and that `.env.example` names every setting the files use.
+
 The server runs only in its Docker image (decision D25). It uses the image's Chromium through the wrapper `/usr/local/bin/chromium-background`, and never a browser of the device. Started outside the image, it stops and says to use Docker Compose. At startup it starts the browser once, headless, with its sandbox and a temporary profile. If that works, sessions keep the sandbox. If not, they run with `--no-sandbox`, and the log has the warning `browser.sandbox`. The default profile of container runtimes blocks the user namespaces that the sandbox needs, so in the image the check fails in about 70 ms and the sandbox is off.
 
 The image starts Chromium at the lowest priority, so that the server keeps answering while a browser loads WhatsApp Web. With a tenth of a processor, Chromium otherwise took all of it and the server missed its health checks for three minutes.
@@ -412,11 +422,11 @@ Plan about 700 MB for each connected account, plus about 100 MB for the server, 
 
 ### Public servers
 
-On a server, Compose starts Caddy too, with the profile `https` (decision D24). Caddy's `reverse-proxy` command takes its address from `PUBLIC_URL`, gets a certificate from Let's Encrypt, renews it, and redirects HTTP to HTTPS. It keeps the Host header, so the server's host check still applies. Certificates stay in the volume `certificates`. Caddy waits until the server is healthy.
+On a server, `compose.yaml` starts Caddy next to the server (decisions D24 and D33). Caddy's `reverse-proxy` command takes its address from `PUBLIC_URL`, gets a certificate from Let's Encrypt, renews it, and redirects HTTP to HTTPS. It keeps the Host header, so the server's host check still applies. Certificates stay in the volume `certificates`. Caddy waits until the server is healthy.
 
 ```mermaid
 flowchart LR
-    client["MCP client"] -->|"HTTPS 443"| caddy["Caddy, profile https"]
+    client["MCP client"] -->|"HTTPS 443"| caddy["Caddy"]
     caddy -->|"HTTP, Compose network"| server["wa-mcp"]
     server --> sessions[("Volume sessions")]
     caddy --> certificates[("Volume certificates")]
@@ -432,12 +442,12 @@ A backup made with `tar` from the stopped container was 91 MB for one account. A
 
 ### Testing on a computer behind a Cloudflare Tunnel
 
-The server is meant to run on a public server, as above. The tunnel is only for testing on the owner's computer. Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS on port 443, so a server on `localhost` cannot be used. With the profile `tunnel`, Compose starts `cloudflared` next to the server (decision D26). It connects out to Cloudflare, so the computer needs no open port, and Cloudflare answers HTTPS at the tunnel's hostname. `cloudflared` reads only `TUNNEL_TOKEN` and `TUNNEL_URL` from its environment, and sends every request to `http://wa-mcp:3000`. The server still checks the host and the token.
+The server is meant to run on a public server, as above. The tunnel is only for testing on the owner's computer. Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS on port 443, so a server on `localhost` cannot be used. `compose.tunnel.yaml` starts `cloudflared` next to a server built from the source (decisions D26 and D33). It connects out to Cloudflare, so the computer needs no open port, and Cloudflare answers HTTPS at the tunnel's hostname. `cloudflared` reads only `TUNNEL_TOKEN` and `TUNNEL_URL` from its environment, and sends every request to `http://wa-mcp:3000`. The server still checks the host and the token.
 
 ```mermaid
 flowchart LR
     claude["Claude, from Anthropic's cloud"] -->|"HTTPS"| edge["Cloudflare, wa.example.com"]
-    edge -->|"Outbound tunnel"| cloudflared["cloudflared, profile tunnel"]
+    edge -->|"Outbound tunnel"| cloudflared["cloudflared"]
     cloudflared -->|"HTTP, Compose network"| server["wa-mcp"]
 ```
 
@@ -449,9 +459,10 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (decision D32):
 flowchart LR
     tag["Tag vX.Y.Z"] --> verify["Check the tag against package.json, then pnpm verify and audit"]
     verify --> publish["Build amd64 and arm64, push to ghcr.io/manaslatif/wa-mcp, attest provenance"]
-    publish --> release["GitHub release with generated notes and the pull command"]
+    publish --> release["GitHub release with generated notes, compose.yaml and .env.example"]
 ```
 
+- The release carries `compose.yaml` and `.env.example` of its tag, so `releases/latest/download/` always gives the files that match the latest image.
 - A tag that differs from the version in `package.json` fails before anything is built, and nothing is pushed unless the verification passes.
 - The image gets the tags `X.Y.Z`, `X.Y` and `latest`, an SBOM, and signed build provenance. Its labels link the package to this repository.
 - Every job starts without permissions and gets only what it needs: `packages: write`, `id-token: write` and `attestations: write` to publish, and `contents: write` to create the release. Actions are pinned to commit SHAs, and the tag reaches the shell only through an environment variable.

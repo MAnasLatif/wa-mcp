@@ -4,6 +4,16 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- A step-by-step guide to run the published image on your own server
+- `compose.yaml` and `.env.example` attached to every release
+- `compose.dev.yaml` for development and `compose.tunnel.yaml` for a test with Claude
+
+### Changed
+
+- `compose.yaml` runs the published image with Caddy, with `docker compose up` and no profile. Building from the source moved to `compose.dev.yaml`, and the tunnel to `compose.tunnel.yaml`
+
 ## [0.1.0] - 2026-12-01
 
 The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/amd64` and `linux/arm64`.

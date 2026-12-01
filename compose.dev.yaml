@@ -1,0 +1,16 @@
+# Development: builds the image from this source and runs it on this computer only, at
+# http://localhost:3000. In .env, use NODE_ENV=development and PUBLIC_URL=http://localhost:3000.
+#   docker compose -f compose.dev.yaml up --detach --build
+#
+# The server keeps every setting of compose.yaml, without Caddy. It shares the volume
+# "sessions" with the other Compose files of this folder, so the accounts stay when you switch.
+services:
+  wa-mcp:
+    extends:
+      file: compose.yaml
+      service: wa-mcp
+    build: .
+    image: wa-mcp:local
+
+volumes:
+  sessions:

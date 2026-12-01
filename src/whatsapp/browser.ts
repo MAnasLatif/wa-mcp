@@ -25,7 +25,7 @@ export class BrowserNotFoundError extends Error {
 
   constructor() {
     super(
-      "The browser of the Docker image was not found. The server runs only in its Docker image: start it with docker compose up --detach --build.",
+      "The browser of the Docker image was not found. The server runs only in its Docker image: start it with Docker Compose, as the README describes.",
     );
   }
 }

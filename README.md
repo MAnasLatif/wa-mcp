@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Early development.** A client can add WhatsApp accounts and sign in with a QR code. Reading, sending and keeping accounts after a restart are not implemented yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth and with a pairing code are not available yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -18,53 +18,259 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 > [!WARNING]
 > This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
 
-## Stack
+## Run your own server
 
-| Part | Technology |
+Every release publishes the image `ghcr.io/manaslatif/wa-mcp` on the GitHub Container Registry, for `linux/amd64` and `linux/arm64`. It is public, so no sign-in is needed. Its tags are the version, such as `0.1.0`, the minor version, such as `0.1`, and `latest`.
+
+This guide runs it on any Linux server with Docker, in about 15 minutes. You need only two files, `compose.yaml` and `.env`: no source code, no Node.js and no browser. You also need a domain or subdomain that you can point at the server, and a phone with WhatsApp for each account.
+
+### 1. Choose a server
+
+Any provider works, such as Amazon EC2, Google Compute Engine, DigitalOcean or Hetzner. Plan about 700 MB of memory for each connected account and 100 MB for the server, and a few GB of disk.
+
+| Accounts | Memory | Examples |
+|---|---|---|
+| 1 or 2 | 2 GB | EC2 `t3.small` or `t4g.small`, Compute Engine `e2-small` |
+| 3 or 4 | 4 GB | EC2 `t3.medium` or `t4g.medium`, Compute Engine `e2-medium` |
+
+### 2. Open the ports
+
+Allow incoming TCP ports **80** and **443**, and UDP port 443 for HTTP/3, in the firewall of the server, such as an EC2 security group or a Compute Engine firewall rule. Port 80 is needed for the certificate and redirects to 443. Keep port 3000 closed: the server listens on it only inside the machine.
+
+### 3. Point your domain
+
+At your DNS provider, add an `A` record from your domain, for example `wa.example.com`, to the server's public IPv4 address, and an `AAAA` record if it has IPv6. On Cloudflare, set the record to **DNS only**, so that Caddy can get its certificate. Check it from your computer:
+
+```bash
+dig +short wa.example.com
+```
+
+It prints the server's address once the record is live.
+
+### 4. Install Docker
+
+On the server, install Docker Engine with the Compose plugin by following [Docker's guide](https://docs.docker.com/engine/install/) for its system, such as Ubuntu or Debian. Then check both:
+
+```bash
+docker --version
+docker compose version
+```
+
+To run `docker` without `sudo`, follow Docker's [post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/).
+
+### 5. Get the files
+
+Make a folder and download the Compose file and the example settings of the latest release:
+
+```bash
+mkdir -p ~/wa-mcp && cd ~/wa-mcp
+curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/compose.yaml
+curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/.env.example
+chmod 600 .env
+```
+
+For a fixed version, replace `latest/download` with `download/v0.1.0`. You can also create `compose.yaml` yourself with this content:
+
+<details>
+<summary><code>compose.yaml</code></summary>
+
+```yaml
+# Runs the published image on a server, with HTTPS. It needs no source code: download this
+# file and .env.example from the latest release, as the README describes, then start it:
+#   docker compose up --detach
+#
+# Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its
+# certificate by itself. The accounts live in the volume "sessions". Plan about 700 MB for
+# each connected account, so MEMORY allows two accounts by default. Raise it for more.
+#
+# The other Compose files build the image from the source instead:
+#   compose.dev.yaml      development on this computer, at http://localhost:3000
+#   compose.tunnel.yaml   a test on this computer with Claude, through a Cloudflare Tunnel
+services:
+  wa-mcp:
+    # The latest release by default. Pin a version with IMAGE, such as
+    # ghcr.io/manaslatif/wa-mcp:0.1.0.
+    image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
+    env_file: .env
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+    volumes:
+      - sessions:/data
+    mem_limit: ${MEMORY:-1536m}
+    # Hosts give containers no swap. With swap allowed, a test passes that fails there.
+    memswap_limit: ${MEMORY:-1536m}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    env_file: .env
+    # The address comes from PUBLIC_URL. Caddy keeps the Host header, which the server checks.
+    command:
+      - sh
+      - -c
+      - exec caddy reverse-proxy --from "$$PUBLIC_URL" --to "wa-mcp:$${PORT:-3000}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - certificates:/data
+      - caddy-config:/config
+    depends_on:
+      wa-mcp:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  sessions:
+  # Caddy's certificates. Keeping them avoids asking the authority again on every start.
+  certificates:
+  caddy-config:
+```
+
+</details>
+
+### 6. Fill in the settings
+
+Create the access token and the owner password:
+
+```bash
+openssl rand -hex 32      # access token
+openssl rand -base64 18   # owner password
+```
+
+Keep both in a password manager. Then open `.env`, for example with `nano .env`, and set:
+
+| Setting | Value | What it does |
+|---|---|---|
+| `NODE_ENV` | `production` | Runs the server for a public address |
+| `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
+| `MCP_ACCESS_TOKEN` | The access token | Every MCP client sends it. Anyone who has it can read and send your messages |
+| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions on a page that no client can open for you. Never give it to a client. Without it, those actions are refused |
+| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.1.0`, to stay on it |
+| `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
+| `PORT` | Empty | 3000, inside the machine |
+| `TUNNEL_TOKEN` | Empty | Only for a test on a computer |
+
+### 7. Start
+
+```bash
+docker compose up --detach
+```
+
+Compose downloads the server and [Caddy](https://caddyserver.com), and starts both. Caddy answers on ports 80 and 443 at the host of `PUBLIC_URL`, and gets and renews the certificate by itself. Both start again after a reboot.
+
+### 8. Check
+
+```bash
+docker compose ps
+curl https://wa.example.com/health
+```
+
+`docker compose ps` shows `wa-mcp` as `healthy`, and `curl` prints `{"status":"ok"}`. The first certificate can take a minute. To check where the image comes from, run `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --owner MAnasLatif`.
+
+### 9. Connect a client
+
+Every client needs the address `https://wa.example.com/mcp` and the header `Authorization: Bearer` followed by your access token.
+
+**Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter:
+
+| Field | Value |
 |---|---|
-| Runtime | Node.js 26 and TypeScript |
-| Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
-| WhatsApp | whatsapp-web.js with the Chromium of the Docker image |
-| Configuration | Zod |
-| Checks | Biome, Vitest, Lefthook and commitlint |
-| Packaging | Docker with Debian's Chromium, and a volume for sessions |
+| Name | WhatsApp |
+| Remote MCP server URL | `https://wa.example.com/mcp` |
+| Authentication | No sign in |
+| Request header `authorization` | `Bearer ` followed by your access token |
 
-## Structure
+See [Claude's guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp).
 
-```text
-.github/               Issue forms, pull request template and workflows
-docs/
-  SRS.md               Requirements, rules and numbered decisions
-  ARCHITECTURE.md      Design, deployment and recovery
-  USERFLOW.md          Owner and client journeys
-src/
-  accounts/            Life cycle of each account, without a browser
-  config/              Environment variables and their validation
-  logging/             Structured logs without private data
-  server/              HTTP endpoint, access token and MCP handler
-  tools/               MCP tools
-  whatsapp/            Adapter for whatsapp-web.js
-  startup.ts           Starts and stops the server
-  main.ts              Entry point
-```
-
-## Setup
-
-The server runs only in its Docker image, which brings its own Chromium. You need [Git](https://git-scm.com) and [Docker](https://docs.docker.com/get-started/get-docker/) with Compose; no browser on your device.
+**Claude Code.**
 
 ```bash
-git clone https://github.com/MAnasLatif/wa-mcp.git
-cd wa-mcp
-cp .env.example .env
+claude mcp add --transport http whatsapp https://wa.example.com/mcp \
+  --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Fill in `.env`. On your own computer, use `NODE_ENV=development` and `PUBLIC_URL=http://localhost:3000`. Then start the server:
+**Codex.** Add the server to `~/.codex/config.toml`, and set the environment variable `WA_MCP_TOKEN` to your access token:
+
+```toml
+[mcp_servers.whatsapp]
+url = "https://wa.example.com/mcp"
+bearer_token_env_var = "WA_MCP_TOKEN"
+```
+
+**ChatGPT** connects only with an OAuth sign-in, which the server does not have yet ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)).
+
+### 10. Connect WhatsApp
+
+Ask your client: *"Add a WhatsApp account named Work and connect it."* It shows a QR code. On the phone, open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan it. A code is valid for about 20 seconds; if it expired, ask for a new one. Then ask, for example, *"List my WhatsApp chats."*
+
+Add more accounts the same way. Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
+
+**Approvals.** Deleting, writing to a new number, writing to several chats and other risky actions are never done in the conversation. The client gives you a link to a page on your server that shows exactly what will happen. You approve it there with the owner password. The action runs once, and the link expires after 10 minutes.
+
+## Maintain your server
+
+Run these in the folder with `compose.yaml`.
+
+| Task | Command |
+|---|---|
+| Update to the latest release | `docker compose pull && docker compose up --detach` |
+| See the status | `docker compose ps` |
+| Follow the logs | `docker compose logs --follow wa-mcp` |
+| Restart | `docker compose restart` |
+| Stop | `docker compose down` |
+| Remove old images after an update | `docker image prune --force` |
+
+**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml` or `.env.example` changed. Then download `compose.yaml` again, and add any new setting to your `.env`; never overwrite `.env`.
+
+**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1` follows the fixes of 0.1. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+
+**More accounts** need more memory. Set `MEMORY` in `.env`, such as `MEMORY=3g`, and run `docker compose up --detach`.
+
+### Backups
+
+The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, stop the server for a moment:
 
 ```bash
-docker compose up --detach --build
+mkdir -p backup
+docker compose stop wa-mcp
+docker compose run --rm --no-deps -v "$PWD/backup:/backup" --entrypoint tar wa-mcp -czf /backup/sessions.tar.gz -C /data .
+docker compose start wa-mcp
 ```
 
-Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header `Authorization: Bearer` followed by your token. Then ask it to add and connect a WhatsApp account.
+To restore, stop the server, run the same command with `-xzf` in place of `-czf`, and start it again. A backup holds the sign-in of every account, so keep it as private as a password. Never run two servers with the same accounts, because WhatsApp then disconnects one of them.
+
+### Troubleshooting
+
+First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the server, `curl http://127.0.0.1:3000/health` tells whether the server itself runs.
+
+| Problem | Cause and fix |
+|---|---|
+| `https://wa.example.com` gives a certificate or connection error | The `A` record does not point at the server yet, or ports 80 and 443 are closed. `docker compose logs caddy` says why the certificate failed. With Cloudflare, the record must be **DNS only** |
+| `wa-mcp` restarts, and its log says `Invalid configuration` | The log names the setting. `PUBLIC_URL` must start with `https://` and have no path, the token needs at least 32 characters, and the owner password at least 12. Fix `.env`, then `docker compose up --detach` |
+| The client gets `401` | The token is wrong, or the header misses the word `Bearer ` before it |
+| The client gets `403` | The client uses another address than `PUBLIC_URL` |
+| The log says `Another server uses this data volume` | Another copy of the server uses the same volume. Stop it. After a crash, the lock expires by itself within 20 seconds |
+| Accounts disconnect, or `docker compose ps` shows the exit code 137 | The server ran out of memory. Raise `MEMORY`, or use a larger server |
+| Approvals are refused | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
+| An account shows `signed_out` | It was removed under **Linked devices** on the phone, or the phone was offline for too long. Connect it again and scan a new QR code |
+| `docker compose pull` says `denied` | An old sign-in to `ghcr.io` is used. Run `docker logout ghcr.io`; the image needs none |
+
+### Remove
+
+```bash
+docker compose down --volumes
+docker image rm ghcr.io/manaslatif/wa-mcp:latest
+```
+
+This deletes every account and certificate on the server. Also remove the server on each phone, under **Linked devices**.
+
+## Tools
 
 | Tool | What it does |
 |---|---|
@@ -134,81 +340,88 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 
 `docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
 
-Deleting, writing to a new number and writing to several chats need your approval outside the conversation. Set `OWNER_PASSWORD` in `.env`. The client then gives you a link; on that page you see exactly what will happen and approve it with your password, which no client knows. The action runs once, and the link expires after 10 minutes.
-
 Tools that send or change something are marked as such, so the client asks before they run. The same message to the same chat is refused for 10 minutes, and a send that WhatsApp does not confirm is reported as unknown and never repeated.
 
 Reading tools return text exactly as received and mark it as untrusted data. A newly linked account has only recent messages; the phone sends older ones over time.
 
-Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measurements and the browser sandbox.
 
-Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
+## Stack
 
-## Use the published image
+| Part | Technology |
+|---|---|
+| Runtime | Node.js 26 and TypeScript |
+| Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
+| WhatsApp | whatsapp-web.js with the Chromium of the Docker image |
+| Configuration | Zod |
+| Checks | Biome, Vitest, Lefthook and commitlint |
+| Packaging | Docker with Debian's Chromium, and a volume for sessions |
 
-Every release publishes the image `ghcr.io/manaslatif/wa-mcp` for `linux/amd64` and `linux/arm64`, with signed build provenance. Its tags are the version, such as `0.1.0`, the minor version, such as `0.1`, and `latest`. To run it without the source, download the Compose file and the example settings of a release:
+## Structure
 
-```bash
-mkdir wa-mcp && cd wa-mcp
-curl -fsSLO https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/.env.example
+```text
+.github/               Issue forms, pull request template and workflows
+docs/
+  SRS.md               Requirements, rules and numbered decisions
+  ARCHITECTURE.md      Design, deployment and recovery
+  USERFLOW.md          Owner and client journeys
+src/
+  accounts/            Life cycle of each account, without a browser
+  approvals/           Approval requests and the approval page
+  config/              Environment variables and their validation
+  logging/             Structured logs without private data
+  media/               Download links for files
+  sending/             Rules that stop repeated and unknown sends
+  server/              HTTP endpoint, access token and MCP handler
+  storage/             Account list and the lock of the data volume
+  tools/               MCP tools
+  whatsapp/            Adapter for whatsapp-web.js
+  startup.ts           Starts and stops the server
+  main.ts              Entry point
+compose.yaml           Runs the published image on a server, with HTTPS
+compose.dev.yaml       Builds from the source, for development on this computer
+compose.tunnel.yaml    Builds from the source, for a test with Claude through a tunnel
 ```
 
-Fill in `.env`, then start the published image instead of building one:
+## Develop
+
+The server runs only in its Docker image, which brings its own Chromium. To work on the code, you need [Git](https://git-scm.com) and [Docker](https://docs.docker.com/get-started/get-docker/) with Compose. `compose.dev.yaml` builds the image from the source and runs it at `http://localhost:3000`, with every setting of `compose.yaml` but without Caddy.
 
 ```bash
-IMAGE=ghcr.io/manaslatif/wa-mcp:latest docker compose --profile https up --detach --no-build
+git clone https://github.com/MAnasLatif/wa-mcp.git
+cd wa-mcp
+cp .env.example .env
 ```
 
-Check where an image comes from with `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --owner MAnasLatif`.
+In `.env`, set `NODE_ENV=development`, `PUBLIC_URL=http://localhost:3000` and `MCP_ACCESS_TOKEN`. Then build and start:
 
-## Deploy on a server
-
-Any Linux server with Docker works, such as Amazon EC2, Google Compute Engine or another provider.
-
-1. **Choose a size.** Plan about 700 MB of memory for each connected account and 100 MB for the server. A server with 2 GB, such as EC2 `t3.small` or Compute Engine `e2-small`, fits two accounts.
-2. **Open ports 80 and 443** to the internet, in the EC2 security group or the Compute Engine firewall. Port 80 is needed for the certificate and redirects to 443.
-3. **Point a domain** at the server's public address with an `A` record, for example `wa.example.com`.
-4. **Install Docker** with the Compose plugin, following [Docker's guide](https://docs.docker.com/engine/install/) for the server's system.
-5. **Set up and start:**
-
-   ```bash
-   git clone https://github.com/MAnasLatif/wa-mcp.git
-   cd wa-mcp
-   cp .env.example .env
-   ```
-
-   In `.env`, set `NODE_ENV=production`, `PUBLIC_URL=https://wa.example.com` and `MCP_ACCESS_TOKEN` to the output of `openssl rand -hex 32`. Then start the server together with Caddy, which gets and renews the certificate:
-
-   ```bash
-   docker compose --profile https up --detach --build
-   ```
-
-6. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`, then connect your MCP client to `https://wa.example.com/mcp` with your token.
+```bash
+docker compose -f compose.dev.yaml up --detach --build
+```
 
 | Task | Command |
 |---|---|
-| Update | `git pull && docker compose --profile https up --detach --build` |
-| Logs | `docker compose logs --follow wa-mcp` |
-| Roll back | `git checkout <previous tag or commit>`, then the update command |
-| Stop | `docker compose --profile https down` |
+| Build and start, or restart after a change | `docker compose -f compose.dev.yaml up --detach --build` |
+| Follow the logs | `docker compose -f compose.dev.yaml logs --follow wa-mcp` |
+| Stop | `docker compose -f compose.dev.yaml down` |
 
-Updates and rollbacks keep the accounts, because they live in the volume `sessions`.
+The Compose files of this folder share the volume `sessions`, so the accounts stay when you switch between them. Only one may run at a time.
 
-**Backups.** The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, stop the server for a moment:
+For the checks, you also need [Node.js 26](https://nodejs.org) and [pnpm](https://pnpm.io/installation). They need no browser.
 
-```bash
-mkdir -p backup
-docker compose stop wa-mcp
-docker compose run --rm --no-deps -v "$PWD/backup:/backup" --entrypoint tar wa-mcp -czf /backup/sessions.tar.gz -C /data .
-docker compose start wa-mcp
-```
+| Task | Command |
+|---|---|
+| Set up | `pnpm install` |
+| Format | `pnpm format` |
+| Lint and check format | `pnpm lint` |
+| Type check | `pnpm typecheck` |
+| Test | `pnpm test` |
+| Build | `pnpm build` |
+| Full verification | `pnpm verify` |
 
-To restore, stop the server, run the same command with `-xzf` in place of `-czf`, and start it again. A backup holds the sign-in of every account, so keep it as private as a password. Never run two servers with the same accounts, because WhatsApp then disconnects one of them.
+### Test with Claude through a Cloudflare Tunnel
 
-## Test on your computer with a Cloudflare Tunnel
-
-For daily use, deploy on a server as described above. To test with Claude on your own computer first, publish the local server through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS, so `localhost` alone is not enough. The tunnel needs no open ports, but you need a domain on Cloudflare.
+For daily use, [run your own server](#run-your-own-server). To test a change with Claude on your own computer first, publish the local server through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) with `compose.tunnel.yaml`. Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS, so `localhost` alone is not enough. The tunnel needs no open ports, but you need a domain on Cloudflare.
 
 1. **Create the tunnel** with the official `cloudflared` image. The login opens a Cloudflare page where you choose your domain; its certificate stays in `~/.cloudflared`.
 
@@ -224,45 +437,12 @@ For daily use, deploy on a server as described above. To test with Claude on you
 3. **Start** the server together with the tunnel:
 
    ```bash
-   docker compose --profile tunnel up --detach --build
+   docker compose -f compose.tunnel.yaml up --detach --build
    ```
 
-4. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`.
+4. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`, then [connect Claude](#9-connect-a-client).
 
-While the tunnel runs, the server is reachable from the internet, protected by its token. Stop it when the test is done, with `docker compose --profile tunnel down`.
-
-## Connect Claude Desktop
-
-Use the address of your server, or of your tunnel while testing. In Claude Desktop, open **Customize → Connectors**, choose **Add → Add custom connector**, and enter:
-
-| Field | Value |
-|---|---|
-| Name | WhatsApp |
-| Remote MCP server URL | `https://wa.example.com/mcp` |
-| Authentication | No sign in |
-| Request header `authorization` | `Bearer ` followed by `MCP_ACCESS_TOKEN` |
-
-Claude then lists the WhatsApp tools. Ask it to add and connect an account, and scan the QR code that it shows. See [Claude's guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp).
-
-## Commands
-
-| Task | Command |
-|---|---|
-| Start or update the server | `docker compose up --detach --build` |
-| Follow the logs | `docker compose logs --follow wa-mcp` |
-| Stop the server | `docker compose down` |
-
-To change the code, you also need [Node.js 26](https://nodejs.org) and [pnpm](https://pnpm.io/installation). The checks need no browser.
-
-| Task | Command |
-|---|---|
-| Set up | `pnpm install` |
-| Format | `pnpm format` |
-| Lint and check format | `pnpm lint` |
-| Type check | `pnpm typecheck` |
-| Test | `pnpm test` |
-| Build | `pnpm build` |
-| Full verification | `pnpm verify` |
+While the tunnel runs, the server is reachable from the internet, protected by its token. Stop it when the test is done, with `docker compose -f compose.tunnel.yaml down`.
 
 ## Contributing
 

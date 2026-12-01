@@ -1,0 +1,28 @@
+# Only to test on this computer with Claude: builds the image from this source, and publishes
+# the server at the hostname of a Cloudflare Tunnel, whose token is TUNNEL_TOKEN in .env.
+# Claude's custom connectors reach servers from Anthropic's cloud, so localhost is not enough.
+#   docker compose -f compose.tunnel.yaml up --detach --build
+#
+# For daily use, run the published image on a server with compose.yaml.
+services:
+  wa-mcp:
+    extends:
+      file: compose.dev.yaml
+      service: wa-mcp
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    # Only the tunnel token is passed, from .env, and never as a command argument.
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      TUNNEL_URL: http://wa-mcp:${PORT:-3000}
+    command: [tunnel, --no-autoupdate, run]
+    depends_on:
+      wa-mcp:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  sessions:
