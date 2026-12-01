@@ -72,7 +72,7 @@ export async function signInPage(
       return page(
         title,
         state.scanned === true
-          ? `${heading}<div class="success" role="status"><strong>Scan complete.</strong><br>Signing in now. This can take a minute; keep this page open.</div>${updating(expiresAt, now)}`
+          ? `${heading}<div class="success" role="status"><strong>Scan complete.</strong><br>Signing in now. This can take a minute.</div>${updating(expiresAt, now)}`
           : `${heading}<p>WhatsApp Web is starting. The code appears here in a moment.</p>${updating(expiresAt, now)}`,
         refreshing,
       );

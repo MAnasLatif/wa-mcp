@@ -575,7 +575,7 @@ sequenceDiagram
 - For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
 - A delivery holds only the IDs of the account, the chat, the sender and the message, and the time; the owner's system reads the message through MCP. It is stored before it is sent, so that a restart sends it. Deliveries go out at once and side by side, up to 16 at a time, so messages that arrive together are reported together; each failed one is tried again on its own. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
 - Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
-- The page lists up to 500 chats of the account, newest first, groups apart from contacts, and takes other IDs as text. It works also while the account is disconnected, without the list.
+- The page asks in four numbered steps: a name, the web address, the chats, and the owner password. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
 
 ## Environments
 
