@@ -1,15 +1,11 @@
 import { z } from "zod";
 import type { AccountManager } from "../accounts/account-manager.js";
-import { AccountError, UnknownResultError } from "../accounts/errors.js";
-import type {
-  ChatChanges,
-  SendRequest,
-  SentMessage,
-  WhatsAppPort,
-} from "../accounts/whatsapp-port.js";
+import { AccountError } from "../accounts/errors.js";
+import type { ChatChanges } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
 import { safeFileName } from "../media/media-response.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
+import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
 import { accountId, chatId, messageId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
@@ -27,9 +23,6 @@ const SENDS = {
 
 const CHANGES = { ...SENDS, idempotentHint: true } as const;
 
-const NEW_RECIPIENT_HELP =
-  "This chat is not in the account's chat list, so it would be a new recipient. Sending to a new recipient needs the owner's approval outside the conversation, which is not available yet.";
-
 const text = z.string().min(1).max(4096);
 const allowRepeat = z
   .boolean()
@@ -42,48 +35,6 @@ const base64 = z
   .string()
   .max(Math.ceil(MAX_FILE_BYTES / 3) * 4)
   .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, "Use base64");
-
-/**
- * Sending is allowed only to chats that the account already has, and to the account itself,
- * because its own chat reaches nobody else.
- */
-async function existingChat(port: WhatsAppPort, id: string): Promise<string> {
-  if (id === port.ownId()) {
-    return "You";
-  }
-  const chat = (await port.listChats()).find((candidate) => candidate.id === id);
-  if (chat === undefined) {
-    throw new AccountError(NEW_RECIPIENT_HELP);
-  }
-  return chat.name;
-}
-
-/**
- * Records the send before WhatsApp gets it, and reports any failure after that as an unknown
- * result, because the message may have left anyway and must not be sent twice.
- */
-async function sendOnce(
-  port: WhatsAppPort,
-  journal: SendJournal,
-  key: string,
-  repeat: boolean,
-  request: SendRequest,
-): Promise<SentMessage> {
-  journal.begin(key, repeat);
-  try {
-    const sent = await port.send(request);
-    journal.finish(key, "sent");
-    return sent;
-  } catch (error) {
-    journal.finish(key, "unknown");
-    if (error instanceof UnknownResultError) {
-      throw error;
-    }
-    throw new UnknownResultError(
-      "WhatsApp reported a problem while sending, so the message may or may not have been sent. Read the chat before deciding to send it again.",
-    );
-  }
-}
 
 export function registerSendTools(
   manager: AccountManager,

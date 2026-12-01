@@ -484,6 +484,23 @@ describe("WebPort", () => {
     await expect(port.send({ chatId: "1@c.us", text: "Hi" })).rejects.toThrow(UnknownResultError);
   });
 
+  it("returns one message, and deletes it for everyone or only here", async () => {
+    const calls: string[] = [];
+    const message = webMessage({
+      delete(this: WebMessage, everyone?: boolean) {
+        calls.push(`delete ${this.id._serialized} ${everyone}`);
+        return Promise.resolve();
+      },
+    });
+    const port = new WebPort(reader({ getMessageById: async () => message }));
+
+    expect(await port.getMessage("m")).toMatchObject({ id: "false_111@c.us_ABC", body: "Hello" });
+    await port.deleteMessage("m", true);
+    await port.deleteMessage("m", false);
+
+    expect(calls).toEqual(["delete false_111@c.us_ABC true", "delete false_111@c.us_ABC false"]);
+  });
+
   it("calls message methods on their message", async () => {
     const calls: string[] = [];
     const message = webMessage({

@@ -48,7 +48,7 @@ If the code expires, the client asks for a new one. After ten codes without a sc
 3. The server returns text unchanged, marked as untrusted data, and files as short-lived links or unmodified content.
 4. When a chat has no older messages yet, the server asks the phone for them and says so.
 
-## Send and change (ordinary actions implemented, approval outside the conversation planned)
+## Send and change (implemented, permissions for each client planned)
 
 ```mermaid
 flowchart TD

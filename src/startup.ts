@@ -1,6 +1,8 @@
 import type { AddressInfo } from "node:net";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
+import { createApprovalHandler } from "./approvals/approval-route.js";
+import { ApprovalStore, OwnerPassword } from "./approvals/approval-store.js";
 import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { MediaLinks } from "./media/media-links.js";
@@ -11,6 +13,7 @@ import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
+import { registerApprovalTools } from "./tools/approval-tools.js";
 import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
 import { registerSendTools } from "./tools/send-tools.js";
@@ -93,12 +96,19 @@ export async function start(
   );
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger);
   const mediaLinks = new MediaLinks();
+  const journal = new SendJournal();
+  const approvals = new ApprovalStore(
+    configuration.ownerPassword === undefined
+      ? undefined
+      : new OwnerPassword(configuration.ownerPassword),
+  );
   const handler = createMcpRequestHandler(
     [
       registerAccountTools(accounts, logger),
       registerReadTools(accounts, logger),
       registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
-      registerSendTools(accounts, new SendJournal(), logger),
+      registerSendTools(accounts, journal, logger),
+      registerApprovalTools(accounts, approvals, journal, configuration.publicUrl, logger),
     ],
     logger,
   );
@@ -109,6 +119,7 @@ export async function start(
     handler,
     logger,
     media: createMediaHandler(mediaLinks, accounts, logger),
+    approvals: createApprovalHandler(approvals),
   });
 
   try {

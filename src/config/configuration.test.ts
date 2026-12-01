@@ -33,6 +33,7 @@ describe("loadConfiguration", () => {
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
+      ownerPassword: undefined,
     });
   });
 
@@ -65,6 +66,22 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeSandbox");
     expect(loadConfiguration(variables)).not.toHaveProperty("dataDirectory");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
+  });
+
+  it("reads an optional owner password of at least 12 characters", () => {
+    expect(loadConfiguration(validVariables()).ownerPassword).toBeUndefined();
+    expect(
+      loadConfiguration({ ...validVariables(), OWNER_PASSWORD: "twelve chars" }).ownerPassword,
+    ).toBe("twelve chars");
+    expect(problemsWith({ OWNER_PASSWORD: "too short" })).toEqual([
+      "OWNER_PASSWORD must have at least 12 characters",
+    ]);
+  });
+
+  it("refuses an owner password that clients know, because it equals the token", () => {
+    expect(problemsWith({ OWNER_PASSWORD: ACCESS_TOKEN })).toEqual([
+      "OWNER_PASSWORD must differ from MCP_ACCESS_TOKEN",
+    ]);
   });
 
   it("ignores surrounding spaces", () => {

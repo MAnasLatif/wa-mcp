@@ -146,6 +146,10 @@ export interface WhatsAppPort {
    * @throws {UnknownResultError} when WhatsApp did not confirm in time
    */
   send(request: SendRequest): Promise<SentMessage>;
+  /** @throws {NotFoundError} when the message does not exist */
+  getMessage(messageId: string): Promise<MessageView>;
+  /** Deletes a message for everyone, or only on the account's devices. */
+  deleteMessage(messageId: string, forEveryone: boolean): Promise<void>;
   /** Reacts with an emoji, or removes the reaction with an empty string. */
   react(messageId: string, emoji: string): Promise<void>;
   /** Changes the text of one of the account's own messages. */

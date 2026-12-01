@@ -104,6 +104,17 @@ export class FakePort implements WhatsAppPort {
     };
   }
 
+  async getMessage(messageId: string): Promise<MessageView> {
+    this.#known(messageId);
+    const found = [...this.messages.values()].flat().find((item) => item.id === messageId);
+    return found ?? message("1@c.us", 0, "A message");
+  }
+
+  async deleteMessage(messageId: string, forEveryone: boolean): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`delete:${messageId}:${forEveryone}`);
+  }
+
   async react(messageId: string, emoji: string): Promise<void> {
     this.#known(messageId);
     this.changes.push(`react:${messageId}:${emoji}`);
