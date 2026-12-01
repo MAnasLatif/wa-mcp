@@ -8,6 +8,7 @@ import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
+import { registerReadTools } from "./tools/read-tools.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
 
@@ -86,7 +87,10 @@ export async function start(
     options.lockTimings,
   );
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger);
-  const handler = createMcpRequestHandler([registerAccountTools(accounts, logger)], logger);
+  const handler = createMcpRequestHandler(
+    [registerAccountTools(accounts, logger), registerReadTools(accounts, logger)],
+    logger,
+  );
   const server = createHttpServer({
     publicUrl: configuration.publicUrl,
     accessToken: configuration.accessToken,

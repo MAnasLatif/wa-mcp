@@ -73,6 +73,15 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_connect_account` | Connects an account |
 | `wa_get_sign_in_code` | Returns the QR code as an image |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
+| `wa_list_chats` | Lists chats, pinned first, with filters and pages |
+| `wa_get_chat` | Returns a chat, and a group's description and members |
+| `wa_read_messages` | Reads the messages of a chat, newest page first |
+| `wa_search_messages` | Searches messages in all chats or one |
+| `wa_list_contacts` | Lists saved contacts, or all WhatsApp users the account knows |
+| `wa_get_contact` | Returns a contact and its about text |
+| `wa_find_number` | Says whether a phone number uses WhatsApp |
+
+Reading tools return text exactly as received and mark it as untrusted data. A newly linked account has only recent messages; the phone sends older ones over time.
 
 Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
 

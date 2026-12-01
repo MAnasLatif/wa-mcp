@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger } from "../logging/logger.js";
 import type { AccountStore, LoadResult, StoredAccount } from "../storage/account-store.js";
+import { FakePort } from "../testing/fake-whatsapp.js";
 import { AccountError, AccountManager } from "./account-manager.js";
 import type { CloseReason, SessionEvents, WhatsAppSession } from "./session.js";
 
 class FakeSession implements WhatsAppSession {
+  readonly port = new FakePort();
   isOpen = false;
   startError: Error | undefined;
   stopError: Error | undefined;
@@ -412,6 +414,21 @@ describe("AccountManager", () => {
 
       expect(logs).not.toContain("secret-code");
     });
+  });
+
+  it("gives what the tools can do only for a connected account", async () => {
+    const { id } = manager.add("Personal");
+    expect(() => manager.port(id)).toThrow("not connected");
+    expect(() => manager.port("acc_unknown")).toThrow(AccountError);
+
+    await manager.connect(id);
+    expect(() => manager.port(id)).toThrow("not connected");
+
+    session().events.onReady();
+    expect(manager.port(id)).toBe(session().port);
+
+    await manager.disconnect(id);
+    expect(() => manager.port(id)).toThrow("not connected");
   });
 
   describe("keeping accounts", () => {

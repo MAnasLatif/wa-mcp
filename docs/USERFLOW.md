@@ -2,7 +2,7 @@
 
 The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Implemented:** starting the server, connecting a client with a token, signing in to WhatsApp with a QR code, and keeping the accounts across restarts. **Planned:** every other journey.
+**Implemented:** starting the server, connecting a client with a token, signing in to WhatsApp with a QR code, keeping the accounts across restarts, and reading. **Planned:** every other journey.
 
 ## Start the server (implemented)
 
@@ -41,11 +41,12 @@ sequenceDiagram
 
 If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
-## Read (planned)
+## Read (chats, messages and contacts implemented, files and permissions planned)
 
-1. The client asks for messages, chats or files of an account.
+1. The client asks for chats, messages, contacts or files of an account, and names the account.
 2. The server checks the permissions of the client.
-3. The server returns text unchanged, and files as short-lived links or unmodified content.
+3. The server returns text unchanged, marked as untrusted data, and files as short-lived links or unmodified content.
+4. When a chat has no older messages yet, the server asks the phone for them and says so.
 
 ## Send and change (planned)
 

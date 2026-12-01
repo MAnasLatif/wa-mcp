@@ -1,3 +1,5 @@
+import type { WhatsAppPort } from "./whatsapp-port.js";
+
 /** Why a session ended without being asked to. */
 export type CloseReason = "signed_out" | "sign_in_expired" | "conflict" | "connection_lost";
 
@@ -14,6 +16,8 @@ export interface WhatsAppSession {
   start(): Promise<void>;
   /** Closes the connection and keeps the sign-in. Safe to call at any time, also more than once. */
   stop(): Promise<void>;
+  /** What the tools can do with the account. Usable once the session reported that it is ready. */
+  readonly port: WhatsAppPort;
 }
 
 export type SessionFactory = (accountId: string, events: SessionEvents) => WhatsAppSession;
