@@ -18,6 +18,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Tools that read chats, messages and contacts, and look up phone numbers
 - Files of messages, unchanged, inline and through short-lived download links
 - Sending messages and files, reactions, edits, forwards, stars and chat changes, with protection against repeats
+- Approval outside the conversation for deletes, new recipients and several recipients, with `OWNER_PASSWORD`
 
 ### Removed
 

@@ -88,6 +88,12 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_forward_message` | Forwards a message to a chat the account already has |
 | `wa_star_message` | Stars or unstars a message |
 | `wa_update_chat` | Archives, pins, mutes or marks a chat as read or unread |
+| `wa_delete_message` | Asks the owner to approve deleting a message |
+| `wa_send_to_new_chat` | Asks the owner to approve a message to a new number |
+| `wa_send_to_many` | Asks the owner to approve one text to several chats |
+| `wa_get_approval` | Says whether the owner approved, and returns the result |
+
+Deleting, writing to a new number and writing to several chats need your approval outside the conversation. Set `OWNER_PASSWORD` in `.env`. The client then gives you a link; on that page you see exactly what will happen and approve it with your password, which no client knows. The action runs once, and the link expires after 10 minutes.
 
 Tools that send or change something are marked as such, so the client asks before they run. The same message to the same chat is refused for 10 minutes, and a send that WhatsApp does not confirm is reported as unknown and never repeated.
 

@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, delivering files, and ordinary sending and changes. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, delivering files, sending and changes, and approval outside the conversation. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -35,12 +35,12 @@ flowchart LR
 | Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
 | MCP tools | Validate input, and separate reading, writing and destructive actions | Account and reading tools implemented |
-| Permissions and confirmation | The only place that decides whether an action may run | Planned |
+| Permissions and confirmation | The only place that decides whether an action may run | Confirmation implemented. Permissions for each client planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting and reading |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Implemented |
-| Temporary pages | QR codes, pairing codes and approvals | Planned |
+| Temporary pages | QR codes, pairing codes and approvals | Approval page implemented |
 
 Dependencies point one way: tools, then policy, then accounts, then storage. Tools never reach WhatsApp directly, so no tool can skip permissions or confirmation.
 
@@ -151,6 +151,36 @@ Ordinary sends and changes need a preview and the client's own prompt (decision 
 - Edits are allowed only on the account's own messages; WhatsApp accepts them for 15 minutes.
 
 Measured with a real account, in its own chat: a message took 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
+
+## Approval outside the conversation
+
+Deleting, a new recipient and several recipients need the owner's approval outside the conversation (section 8 and D27). The tool only stores the action and returns a link; the owner decides on a page that no client can use alone (decision D30).
+
+```mermaid
+sequenceDiagram
+    participant Client as MCP client
+    participant Server
+    actor Owner
+    Client->>Server: wa_delete_message
+    Server->>Server: Store the exact action
+    Server-->>Client: approval_id and link
+    Client-->>Owner: The link
+    Owner->>Server: Open the page
+    Server-->>Owner: Account, chat and content, escaped
+    Owner->>Server: Approve with OWNER_PASSWORD
+    Server->>Server: Run the stored action once
+    Client->>Server: wa_get_approval
+    Server-->>Client: done and the result
+```
+
+- `OWNER_PASSWORD` is optional. Without it, these tools refuse. It must differ from `MCP_ACCESS_TOKEN`, which clients know. The server keeps only a scrypt hash with a random salt, and compares in constant time.
+- A request names a public ID for the client and a secret token of 32 random bytes for the page. It runs the action that was stored when the client asked, so the client cannot change it afterwards. It runs at most once: the state changes before the action starts.
+- A request expires after 10 minutes. Five wrong passwords lock it, and 20 wrong passwords in 15 minutes lock every approval for the rest of that time. At most 200 requests are kept, in memory, so a restart forgets them.
+- The page has no script, a CSP of `default-src 'none'`, no framing, and forms only to itself. Every value is escaped. Posts must come from the public origin, and a form larger than 4 KB is refused.
+- An approved send uses the same journal as ordinary sends, so an unknown result is reported and never repeated. Messages to several chats are sent one after another, and each gets its own result.
+- A failed action shows only messages that were written for the caller.
+
+Tested with a real account in its own chat: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. WhatsApp Web listed the message for a few more seconds before it disappeared.
 
 ## Environments
 
