@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AccountManager, AccountProblem, SignInState } from "../accounts/account-manager.js";
 import type { Logger } from "../logging/logger.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
+import { accountId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** Shorter than the 60 seconds after which some clients give up on a tool. */
@@ -11,8 +12,6 @@ const SIGN_IN_WAIT_MS = 40_000;
 
 /** WhatsApp replaces its first code after 60 seconds and every later one after 20. */
 const CODE_LIFETIME_MS = 60_000;
-
-const accountId = z.string().max(64).describe("ID of the account, as returned by wa_list_accounts");
 
 const accountSchema = z.object({
   id: z.string(),

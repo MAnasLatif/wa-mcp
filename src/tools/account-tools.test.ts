@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEvents } from "../accounts/session.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
+import { fakeSession } from "../testing/fake-whatsapp.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
 const QR_CODE = `2@${"abcDEF123".repeat(15)},key-one==,key-two==,key-three==,1`;
@@ -55,7 +56,7 @@ describe("account tools", () => {
             throw createError;
           }
           sessions.push(events);
-          return { start: async () => undefined, stop: async () => undefined };
+          return fakeSession();
         },
       },
     );
@@ -102,16 +103,26 @@ describe("account tools", () => {
       ["wa_connect_account", false, false],
       ["wa_get_sign_in_code", true, false],
       ["wa_disconnect_account", false, false],
+      ["wa_list_chats", true, false],
+      ["wa_get_chat", true, false],
+      ["wa_read_messages", true, false],
+      ["wa_search_messages", true, false],
+      ["wa_list_contacts", true, false],
+      ["wa_get_contact", true, false],
+      ["wa_find_number", true, false],
     ]);
   });
 
   it("names the account explicitly in every tool that acts on one", async () => {
     const { tools } = await client.listTools();
 
-    const acting = tools.filter(({ name }) => !/list|add/.test(name));
-    expect(acting.map(({ inputSchema }) => inputSchema.required)).toEqual(
-      Array(3).fill(["account_id"]),
+    const acting = tools.filter(
+      ({ name }) => !["wa_list_accounts", "wa_add_account"].includes(name),
     );
+    expect(acting).toHaveLength(10);
+    for (const { inputSchema } of acting) {
+      expect(inputSchema.required).toContain("account_id");
+    }
   });
 
   it("adds, lists, connects and disconnects an account", async () => {

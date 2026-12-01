@@ -8,7 +8,9 @@ import type {
   SessionFactory,
   WhatsAppSession,
 } from "../accounts/session.js";
+import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
 import type { Browser } from "./browser.js";
+import { type WebPage, WebPort, type WebReader } from "./web-port.js";
 
 /** Stops offering codes after a few minutes, so that a forgotten sign-in does not keep a browser open. */
 const MAX_QR_CODES = 10;
@@ -18,15 +20,27 @@ export interface WebSessionOptions extends Browser {
   readonly dataDirectory: string;
 }
 
+/**
+ * Docker gives a container 64 MB of shared memory, which Chromium can fill with page data and
+ * then lose a tab. This flag makes it use the temporary folder instead.
+ */
+const ALWAYS = ["--disable-dev-shm-usage"];
+
 export function chromeArguments(options: Pick<Browser, "sandbox">): string[] {
-  return options.sandbox ? [] : ["--no-sandbox"];
+  return options.sandbox ? ALWAYS : [...ALWAYS, "--no-sandbox"];
 }
 
 /** The part of the whatsapp-web.js client that a session uses. */
-export interface WebClient extends Pick<EventEmitter, "on"> {
+export interface WebClient extends Pick<EventEmitter, "on">, WebReader {
   initialize(): Promise<void>;
   destroy(): Promise<void>;
   readonly pupBrowser?: WebBrowser | undefined;
+  readonly pupPage?: (WebPage & WebTab) | null | undefined;
+}
+
+/** The browser tab reports a crash, after which every call into it waits forever. */
+interface WebTab {
+  once(event: "error", listener: () => void): unknown;
 }
 
 interface WebBrowser {
@@ -62,6 +76,7 @@ export class WebSession implements WhatsAppSession {
   readonly #client: WebClient;
   readonly #timeouts: WebSessionTimeouts;
   readonly #events: SessionEvents;
+  readonly port: WhatsAppPort;
   #isStopped = false;
   #starting: Promise<void> | undefined;
 
@@ -69,6 +84,7 @@ export class WebSession implements WhatsAppSession {
     this.#client = client;
     this.#timeouts = timeouts;
     this.#events = events;
+    this.port = new WebPort(client);
     client.on("qr", events.onQrCode);
     client.on("authenticated", events.onSigningIn);
     client.on("ready", events.onReady);
@@ -79,11 +95,13 @@ export class WebSession implements WhatsAppSession {
   async start(): Promise<void> {
     this.#starting = this.#client.initialize();
     await this.#starting;
-    this.#client.pupBrowser?.once("disconnected", () => {
+    const lost = () => {
       if (!this.#isStopped) {
         this.#events.onClosed("connection_lost");
       }
-    });
+    };
+    this.#client.pupBrowser?.once("disconnected", lost);
+    this.#client.pupPage?.once("error", lost);
   }
 
   async stop(): Promise<void> {

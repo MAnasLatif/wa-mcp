@@ -11,6 +11,7 @@ import { ConfigurationError } from "./config/configuration.js";
 import { createLogger } from "./logging/logger.js";
 import { type RunningServer, SHUTDOWN_GRACE_MS, start } from "./startup.js";
 import { VolumeInUseError } from "./storage/volume-lock.js";
+import { fakeSession } from "./testing/fake-whatsapp.js";
 import { DEFAULT_TIMEOUTS } from "./whatsapp/web-session.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
@@ -384,7 +385,7 @@ describe("start", () => {
         createSession: (accountId, events) => {
           sessions.created.push(accountId);
           sessions.events.push(events);
-          return { start: async () => undefined, stop: async () => undefined };
+          return fakeSession();
         },
       });
       running.push(server);

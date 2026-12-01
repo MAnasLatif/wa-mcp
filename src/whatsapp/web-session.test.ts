@@ -17,12 +17,24 @@ class FakeBrowser extends EventEmitter {
   readonly process = () => ({ kill: this.kill });
 }
 
+class FakePage extends EventEmitter {
+  readonly evaluate = vi.fn();
+}
+
 class FakeClient extends EventEmitter {
   pupBrowser: FakeBrowser | undefined;
+  pupPage: FakePage | undefined;
   readonly initialize = vi.fn(async () => {
     this.pupBrowser = new FakeBrowser();
+    this.pupPage = new FakePage();
   });
   readonly destroy = vi.fn(async () => undefined);
+  // Reading is tested with the port itself.
+  readonly getChats = vi.fn(async () => []);
+  readonly getChatById = vi.fn();
+  readonly searchMessages = vi.fn(async () => []);
+  readonly getContactById = vi.fn();
+  readonly getNumberId = vi.fn(async () => null);
 }
 
 function create(client = new FakeClient()) {
@@ -47,12 +59,12 @@ describe("toCloseReason", () => {
 });
 
 describe("chromeArguments", () => {
-  it("adds nothing by default", () => {
-    expect(chromeArguments({ sandbox: true })).toEqual([]);
+  it("keeps the shared memory of Docker out of use, and the sandbox on by default", () => {
+    expect(chromeArguments({ sandbox: true })).toEqual(["--disable-dev-shm-usage"]);
   });
 
   it("turns the sandbox off only when asked", () => {
-    expect(chromeArguments({ sandbox: false })).toEqual(["--no-sandbox"]);
+    expect(chromeArguments({ sandbox: false })).toContain("--no-sandbox");
   });
 });
 
@@ -77,6 +89,15 @@ describe("WebSession", () => {
     await session.start();
 
     client.pupBrowser?.emit("disconnected");
+
+    expect(events.onClosed).toHaveBeenCalledExactlyOnceWith("connection_lost");
+  });
+
+  it("reports a tab of WhatsApp Web that crashes, because every later call would wait", async () => {
+    const { client, events, session } = create();
+    await session.start();
+
+    client.pupPage?.emit("error", new Error("Page crashed!"));
 
     expect(events.onClosed).toHaveBeenCalledExactlyOnceWith("connection_lost");
   });

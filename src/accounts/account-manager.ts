@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging/logger.js";
 import type { AccountStore } from "../storage/account-store.js";
+import { AccountError } from "./errors.js";
 import type { CloseReason, SessionFactory, WhatsAppSession } from "./session.js";
+import type { WhatsAppPort } from "./whatsapp-port.js";
 
 const MAX_NAME_LENGTH = 60;
 
@@ -27,10 +29,7 @@ export type SignInState =
   | { readonly kind: "pending" }
   | { readonly kind: "disconnected"; readonly problem?: AccountProblem };
 
-/** A problem that the caller can solve. Its message is safe to show. */
-export class AccountError extends Error {
-  override readonly name = "AccountError";
-}
+export { AccountError } from "./errors.js";
 
 interface Account {
   readonly id: string;
@@ -126,6 +125,22 @@ export class AccountManager {
     await this.#enqueue(account, () => this.#close(account, undefined));
     this.#setConnect(account, false);
     return summarize(account);
+  }
+
+  /**
+   * Returns what the tools can do with a connected account. Every tool asks for the account by
+   * its ID, so one account never reaches another.
+   *
+   * @throws {AccountError} when the account does not exist or is not connected
+   */
+  port(id: string): WhatsAppPort {
+    const account = this.#get(id);
+    if (account.status !== "connected" || account.session === undefined) {
+      throw new AccountError(
+        "This account is not connected. Connect it with wa_connect_account, then try again.",
+      );
+    }
+    return account.session.port;
   }
 
   /** Waits for something that the owner can act on, but never longer than the given time. */
