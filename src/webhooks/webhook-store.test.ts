@@ -57,7 +57,9 @@ describe("WebhookStore", () => {
     expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
     expect(JSON.stringify(webhook)).not.toContain(secret);
     expect(store.secretOf(webhook.id)).toBe(secret);
-    expect((await stat(join(directory, DATABASE_FILE))).mode & 0o777).toBe(0o600);
+    for (const suffix of ["", "-wal", "-shm"]) {
+      expect((await stat(join(directory, DATABASE_FILE + suffix))).mode & 0o777).toBe(0o600);
+    }
   });
 
   it("keeps webhooks and waiting deliveries after it is opened again", () => {

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, renameSync } from "node:fs";
+import { chmodSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
@@ -175,6 +175,16 @@ function migrate(database: DatabaseSync): void {
 }
 
 function openDatabase(path: string): DatabaseSync {
+  // SQLite gives its -wal and -shm files the mode of the database, so the file is created
+  // private first. An empty file is a valid new database.
+  if (!existsSync(path)) {
+    writeFileSync(path, "", { mode: 0o600 });
+  }
+  for (const suffix of ["", "-wal", "-shm"]) {
+    if (existsSync(path + suffix)) {
+      chmodSync(path + suffix, 0o600);
+    }
+  }
   const database = new DatabaseSync(path, { timeout: 5_000, enableForeignKeyConstraints: true });
   try {
     // A damaged file opens without an error, and fails at the first read.
@@ -214,9 +224,7 @@ export class WebhookStore {
   static open(directory: string, now: () => number = Date.now): OpenResult {
     const path = join(directory, DATABASE_FILE);
     try {
-      const store = new WebhookStore(openDatabase(path), now);
-      chmodSync(path, 0o600);
-      return { kind: "opened", store };
+      return { kind: "opened", store: new WebhookStore(openDatabase(path), now) };
     } catch {
       const movedTo = `${DATABASE_FILE}.damaged-${new Date(now()).toISOString().replaceAll(":", "-")}`;
       for (const suffix of ["", "-wal", "-shm"]) {
@@ -224,9 +232,7 @@ export class WebhookStore {
           renameSync(path + suffix, join(directory, movedTo + suffix));
         }
       }
-      const store = new WebhookStore(openDatabase(path), now);
-      chmodSync(path, 0o600);
-      return { kind: "damaged", store, movedTo };
+      return { kind: "damaged", store: new WebhookStore(openDatabase(path), now), movedTo };
     }
   }
 
