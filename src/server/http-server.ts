@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
-import type { McpHttpHandler } from "@modelcontextprotocol/server";
+import type { AuthInfo, McpHttpHandler } from "@modelcontextprotocol/server";
 import type { ApprovalHandler } from "../approvals/approval-route.js";
 import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
+import { isOAuthPath, type OAuthHandler, RESOURCE_METADATA_PATH } from "../oauth/oauth-route.js";
 import type { SignInHandler } from "../sign-in/sign-in-route.js";
-import { createAuthorizationCheck } from "./access.js";
+import { createAuthenticator } from "./access.js";
 import { MAX_REQUEST_BYTES } from "./mcp-server.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -21,6 +22,10 @@ export interface HttpServerOptions {
   readonly logger: Logger;
   /** Serves download links at /media/<token>. */
   readonly media?: MediaHandler;
+  /** Connects clients with OAuth. Without it, only the static token is accepted. */
+  readonly oauth?: OAuthHandler;
+  /** The client of a valid OAuth access token. */
+  readonly clientOfAccessToken?: (token: string) => string | undefined;
   /** Serves approval pages at /approve/<token>. */
   readonly approvals?: ApprovalHandler;
   /** Serves sign-in pages at /sign-in/<token>. */
@@ -65,6 +70,9 @@ function routeOf(path: string): string {
   if (path.startsWith(MEDIA_PREFIX)) {
     return "/media";
   }
+  if (isOAuthPath(path)) {
+    return "/oauth";
+  }
   if (path.startsWith(SIGN_IN_PREFIX)) {
     return "/sign-in";
   }
@@ -73,7 +81,12 @@ function routeOf(path: string): string {
 
 export function createHttpServer(options: HttpServerOptions): Server {
   const { handler, logger, publicUrl } = options;
-  const isAuthorized = createAuthorizationCheck(options.accessToken);
+  const authenticate = createAuthenticator(options.accessToken, options.clientOfAccessToken);
+  // Tells a client where to sign in (RFC 9728). Without OAuth there is nowhere to send it.
+  const challenge =
+    options.oauth === undefined
+      ? "Bearer"
+      : `Bearer resource_metadata="${publicUrl.origin}${RESOURCE_METADATA_PATH}"`;
   const hostnames = [publicUrl.hostname, ...(options.allowLocal ? LOCAL_HOSTNAMES : [])];
   const hasValidHost = hostHeaderValidation(hostnames);
   const hasValidOrigin = originValidation(hostnames);
@@ -86,13 +99,14 @@ export function createHttpServer(options: HttpServerOptions): Server {
     if (!hasValidHost(request, response) || !hasValidOrigin(request, response)) {
       return;
     }
-    if (!isAuthorized(request.headers.authorization)) {
+    const client = authenticate(request.headers.authorization);
+    if (client === undefined) {
       // Closing the connection avoids reading the body of an unauthorized request.
       sendJson(
         response,
         401,
         { error: "A valid access token is required." },
-        { "www-authenticate": "Bearer", connection: "close" },
+        { "www-authenticate": challenge, connection: "close" },
       );
       return;
     }
@@ -100,7 +114,10 @@ export function createHttpServer(options: HttpServerOptions): Server {
       sendJson(response, 400, { error: "Invalid request." });
       return;
     }
-    await handleMcp(request, response);
+    // The SDK hands this to the factory, which builds the tools that this client may use.
+    const authenticated: RoutableRequest & { auth?: AuthInfo } = request;
+    authenticated.auth = { ...client, scopes: [] };
+    await handleMcp(authenticated, response);
   };
 
   const serveHealth = (request: IncomingMessage, response: ServerResponse): void => {
@@ -142,6 +159,13 @@ export function createHttpServer(options: HttpServerOptions): Server {
       // A form from another site could otherwise try passwords in the owner's browser.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.approvals(path.slice(APPROVAL_PREFIX.length), request, response).catch(fail);
+      }
+    } else if (route === "/oauth" && options.oauth !== undefined) {
+      // Clients call the other endpoints from their own servers and pages. Only the form with
+      // the owner's password must come from this server's own page.
+      const isForm = path === "/oauth/authorize" && request.method === "POST";
+      if (hasValidHost(request, response) && (!isForm || hasValidOrigin(request, response))) {
+        options.oauth(path, request, response).catch(fail);
       }
     } else if (route === "/sign-in" && options.signIn !== undefined) {
       if (hasValidHost(request, response)) {

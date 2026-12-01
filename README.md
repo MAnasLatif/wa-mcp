@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth is not available yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth works with the official MCP client SDK, and was not tested with ChatGPT, Codex and Claude Code yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -179,7 +179,10 @@ curl https://wa.example.com/health
 
 ### 9. Connect a client
 
-Every client needs the address `https://wa.example.com/mcp` and the header `Authorization: Bearer` followed by your access token.
+Every client needs the address `https://wa.example.com/mcp`. There are two ways to connect it:
+
+- **OAuth**, for clients that support it. Add only the address. The client opens a page on your server, where you choose its accounts and what it may do, and allow it with the owner password. Check that the page is on your own address before you type it.
+- **Access token**, for every other client. Send the header `Authorization: Bearer` followed by your access token. It may use every tool for every account, so prefer OAuth.
 
 **Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter:
 
@@ -207,7 +210,9 @@ url = "https://wa.example.com/mcp"
 bearer_token_env_var = "WA_MCP_TOKEN"
 ```
 
-**ChatGPT** connects only with an OAuth sign-in, which the server does not have yet ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)).
+**ChatGPT** accepts no access token, so connect it with OAuth: add only the address. This was not tested yet ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)).
+
+To see or disconnect the clients that you allowed, ask a client that may manage: *"List my connected clients"*.
 
 ### 10. Connect WhatsApp
 
@@ -280,7 +285,10 @@ This deletes every account and certificate on the server. Also remove the server
 
 | Tool | What it does |
 |---|---|
-| `wa_list_accounts` | Lists the accounts and their status |
+| `wa_list_accounts` | Lists the accounts that the client may use, and their status |
+| `wa_set_default_account` | Chooses the account that the client reads when it names none |
+| `wa_list_clients` | Lists the clients connected with OAuth, and what each may do |
+| `wa_revoke_client` | Disconnects a client at once |
 | `wa_add_account` | Adds an account |
 | `wa_connect_account` | Connects an account |
 | `wa_get_sign_in_code` | Returns the QR code as an image, with a link to a sign-in page that shows it |
@@ -364,11 +372,11 @@ Know these before you connect a number.
 - **History.** A newly linked account has only what WhatsApp synced to it. The server asks the phone for older messages, but it cannot reach further back than WhatsApp allows, and WhatsApp removes old files from its servers after some weeks.
 - **Exactly once is not guaranteed.** If the server or WhatsApp stops in the middle of a send, nobody can know whether the message arrived. The server then reports the result as unknown and never repeats it; read the chat to check.
 - **Clients differ.** Each client decides how it shows images, plays audio, opens files and asks before an action. The server passes every file unchanged; a client that cannot open a format cannot read or transcribe it.
-- **ChatGPT.** ChatGPT does not accept a custom access token, so it can connect only once OAuth is added ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)). Its access to tools that write may also depend on your plan, and OpenAI's own pages differ on this.
+- **ChatGPT.** ChatGPT does not accept a custom access token and connects through OAuth. Its access to tools that write may depend on your plan, and OpenAI's own pages differ on this.
 - **Received messages can carry instructions.** Anyone who writes to you can try to instruct the AI that reads the chat. The server marks received text as untrusted data and asks you outside the conversation before risky actions, which reduces this risk but cannot remove it. Read what the client wants to send before you allow it.
 - **Single messages rely on your client.** A message to a chat that already exists needs only the client's own prompt. If you turned those prompts off, the client can send such messages without asking.
-- **Check the address before you approve.** The approval page is always on your own server, at the address of `PUBLIC_URL`. Type the owner password only there.
-- **One token for every client.** Until OAuth exists, every client uses the same access token and may use every tool for every account. If it leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
+- **Check the address before you type the owner password.** The approval and consent pages are always on your own server, at the address of `PUBLIC_URL`. Anyone can register a client under any name, so allow only one that you just connected yourself.
+- **The access token opens everything.** A client that uses it may use every tool for every account, and cannot be disconnected alone. Prefer OAuth. If the token leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
 - **Sessions are as sensitive as the phone.** The volume and its backups can sign in to your accounts without the phone. Protect the server and the backups, and sign out any session you no longer trust on the phone, under **Linked devices**.
 
 The threat model in [ARCHITECTURE.md](docs/ARCHITECTURE.md#threat-model) lists every threat and how the server handles it.
@@ -398,9 +406,12 @@ src/
   config/              Environment variables and their validation
   logging/             Structured logs without private data
   media/               Download links for files
+  oauth/               Connecting clients, their permissions and tokens
   sending/             Rules that stop repeated and unknown sends
-  server/              HTTP endpoint, access token and MCP handler
+  server/              HTTP endpoint, access token, MCP handler and permission guard
+  sign-in/             Sign-in page for QR and pairing codes
   storage/             Account list and the lock of the data volume
+  testing/             Stand-ins for WhatsApp in tests
   tools/               MCP tools
   whatsapp/            Adapter for whatsapp-web.js
   startup.ts           Starts and stops the server

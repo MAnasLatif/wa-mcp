@@ -3,6 +3,7 @@ import { toBuffer } from "qrcode";
 import { z } from "zod";
 import type { AccountManager, AccountProblem, SignInState } from "../accounts/account-manager.js";
 import type { Logger } from "../logging/logger.js";
+import { mayUseAccount } from "../oauth/client-access.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
 import type { SignInLinks } from "../sign-in/sign-in-links.js";
 import { formatPairingCode } from "../sign-in/sign-in-page.js";
@@ -112,7 +113,7 @@ export function registerAccountTools(
       return { url: new URL(`/sign-in/${token}`, publicUrl).href, expiresAt };
     };
 
-  return (server) => {
+  return (server, access) => {
     server.registerTool(
       "wa_list_accounts",
       {
@@ -120,11 +121,19 @@ export function registerAccountTools(
         description:
           "Lists the owner's WhatsApp accounts with ID, name and status. Call this first to find the ID of an account.",
         inputSchema: z.strictObject({}),
-        outputSchema: z.object({ accounts: z.array(accountSchema) }),
+        outputSchema: z.object({
+          accounts: z.array(accountSchema),
+          default_account_id: z.string().nullable(),
+        }),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
       () =>
-        runTool("wa_list_accounts", logger, () => jsonResult({ accounts: [...manager.list()] })),
+        runTool("wa_list_accounts", logger, () =>
+          jsonResult({
+            accounts: manager.list().filter(({ id }) => mayUseAccount(access, id)),
+            default_account_id: access.defaultAccount,
+          }),
+        ),
     );
 
     server.registerTool(

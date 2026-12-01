@@ -32,10 +32,10 @@ flowchart LR
 | Part | Responsibility | State |
 |---|---|---|
 | Configuration | Read and validate environment variables at startup | Implemented |
-| Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
+| Access | Authenticate every client and give it its permissions | Implemented: OAuth and a static token |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 65 tools |
-| Permissions and confirmation | The only place that decides whether an action may run | Confirmation implemented. Permissions for each client planned |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 69 tools |
+| Permissions and confirmation | The only place that decides whether an action may run | Implemented |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
@@ -50,7 +50,7 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 
 ## HTTP endpoint
 
-`src/server` serves four paths: `/health`, `/mcp`, and the pages `/media/` and `/approve/`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
+`src/server` serves `/health` and `/mcp`, and the paths `/media/`, `/approve/`, `/sign-in/`, `/oauth/` and `/.well-known/oauth-*`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
 
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
@@ -127,7 +127,12 @@ The attacker has no token, or has stolen it.
 | A large body to exhaust memory before the token check | The token is checked first, and the connection closes without reading the body. Bodies are limited to 24 MiB | `http-server.test.ts` (401 without reading, 413) |
 | A web page in the owner's browser calls the server, also through DNS rebinding | Only the host and origin of `PUBLIC_URL` are accepted, and `localhost` only in development | `http-server.test.ts` (host and origin) |
 | The token is read on the network | HTTPS through Caddy or the tunnel. `PUBLIC_URL` must use `https` outside this computer | `configuration.test.ts` |
-| A stolen token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need the owner password. **Open:** tokens for each client, that expire and can be revoked, with permissions for each account and action (#16) | None yet |
+| A stolen token of an OAuth client | It gives only what the owner allowed that client, for at most an hour. Using an old refresh token or a code twice takes everything from the client, and `wa_revoke_client` does so at once | `oauth-store.test.ts`, `oauth-route.test.ts` |
+| A stolen static token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need the owner password. **Accepted:** clients that can use OAuth should (README, Limitations) | `access.test.ts` |
+| A code or a decision sent to a false client | Redirect addresses match exactly what the client registered, and an unknown one never gets a redirect. Codes need PKCE with S256, last a minute and work once. Answers name this server, and other resources are refused | `oauth-route.test.ts` |
+| A client with a misleading name | Anyone can register a client. **Accepted:** the consent page says that the client chose its name, and shows where the browser goes next. Nothing is allowed without the owner password | `oauth-route.test.ts` |
+| Guessing the owner password on the consent page, or locking the owner out with it | Five tries for each request and 20 in 15 minutes. They are counted apart from approvals, so a stranger can block connecting clients for a while, but not approvals | `oauth-route.test.ts` |
+| Filling the volume or the memory with registrations | 30 registrations an hour, 100 clients, and bodies of at most 16 KB. Only clients that the owner never approved make room | `oauth-route.test.ts`, `oauth-store.test.ts` |
 
 ### A malicious or misled client
 
@@ -140,7 +145,7 @@ A client holds the token. It may be compromised, or instructed by a received mes
 | A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
 | Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
 | A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
-| Reading every chat | **Open:** reading is allowed to any client with the token, until permissions for each client exist (#16) | None yet |
+| Using an account or an action that the owner did not allow | The guard in `src/server/tool-guard.ts` is the only place that decides. A tool that the client may not use does not exist for it, and every `account_id` is checked before the tool runs. A tool that is not marked counts as a change | `tool-guard.test.ts`, `oauth-route.test.ts` |
 
 ### WhatsApp to server
 
@@ -210,6 +215,7 @@ flowchart TD
 |---|---|
 | `accounts.json` | ID, name and whether each account connects at startup |
 | `server.lock` | A random owner and the time of the last renewal |
+| `oauth.json` | The registered clients, what the owner allowed each, and hashes of refresh tokens and client secrets |
 | `session-<account id>/` | The browser profile that whatsapp-web.js `LocalAuth` keeps, so a session survives a restart without a copy step |
 
 - The folder is set to mode 700 and the files to 600 at startup.
@@ -450,6 +456,45 @@ Some clients show no images, and a phone cannot scan its own screen (SRS section
 - `wa_request_pairing_code` asks WhatsApp for an 8-character code for the account's own number, while the account waits for sign-in. WhatsApp shows a notification on that phone and replaces the code about every three minutes; the server keeps the latest one for the page and for `wa_get_sign_in_code`. A request waits at most 30 seconds.
 
 Tested with a real number: the page opened through the public address with its QR code and headers, a pairing code came in 0.9 seconds, the page and `wa_get_sign_in_code` then showed it, and the link answered 404 after the test account was removed.
+
+## OAuth and permissions
+
+The server is its own authorization server, as the MCP authorization specification describes it (decision D36). It is on when `OWNER_PASSWORD` is set; `MCP_ACCESS_TOKEN` keeps working for clients that cannot use OAuth, with every permission.
+
+```mermaid
+sequenceDiagram
+    participant Client as MCP client
+    participant Server
+    actor Owner
+    Client->>Server: /mcp without a token
+    Server-->>Client: 401 and where the metadata is
+    Client->>Server: Metadata, then register
+    Client->>Owner: Opens /oauth/authorize
+    Owner->>Server: Accounts, actions and owner password
+    Server-->>Client: Code, through the owner's browser
+    Client->>Server: Code and PKCE verifier
+    Server-->>Client: Access token and refresh token
+    Client->>Server: /mcp with the access token
+    Server-->>Client: Only the allowed tools
+```
+
+| Endpoint | Standard |
+|---|---|
+| `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | RFC 9728 |
+| `/.well-known/oauth-authorization-server` | RFC 8414 |
+| `/oauth/register` | Dynamic client registration, RFC 7591, with or without a client secret |
+| `/oauth/authorize` | Code with PKCE S256, resource indicator (RFC 8707) and issuer (RFC 9207) |
+| `/oauth/token` | Codes and refresh tokens |
+| `/oauth/revoke` | RFC 7009 |
+
+- A code lasts one minute, an access token one hour, and a refresh token 30 days from its last use. A refresh token is replaced on every use. Codes and access tokens live only in memory, so after a restart a client refreshes.
+- The owner chooses the accounts, reading or also sending and changing, managing, and the default account for reading. Nothing is chosen in advance but reading. Managing needs all accounts, because it can add and remove any.
+- Every request builds its tools anew for its client, from what the owner allows at that moment, so a change or a revocation counts at once.
+- Reading tools use the client's default account when `account_id` is left out. Sending and changing always name it.
+- Removing an account takes it from every client. A client that loses its last account has none, and never all.
+- The consent page alone names the client's address in `form-action`, because browsers otherwise block the redirect after the form.
+
+Tested with the official MCP client SDK, which discovered the server, registered, signed in, and refreshed by itself after a restart. Tested in Chromium against a throwaway server: the page fits a width of 360 pixels, a wrong password was refused, allowing led back to the client with a code, the token listed 23 tools and none that sends or manages, and denying led back with an error. Each of 18 checks was then broken on purpose: the tests noticed 16, and the other two are repeated by a second check. ChatGPT, Codex and Claude Code themselves were not connected yet (#16).
 
 ## Approval outside the conversation
 
