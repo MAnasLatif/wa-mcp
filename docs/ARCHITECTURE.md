@@ -532,7 +532,7 @@ Development, staging and production use separate volumes, tokens and WhatsApp nu
 
 ## Deployment
 
-The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image without capabilities, with no swap, with the volume `sessions` for the accounts, and with a memory limit of `MEMORY`, 1536 MB by default.
+The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`, on 3000 when `PORT` is empty, as the server does. `compose.yaml` runs the image without capabilities, with no swap, with the volume `sessions` for the accounts, and with a memory limit of `MEMORY`, 1536 MB by default.
 
 There is one Compose file for each way to run the server (decision D33), all in the repository root:
 
@@ -578,6 +578,12 @@ Tested on one machine with `PUBLIC_URL=https://localhost` and `NODE_ENV=producti
 - After `down` and `up`, Caddy used the stored certificate.
 
 A backup made with `tar` from the stopped container was 91 MB for one account. After the volume was deleted and the backup restored, the account was connected again in 18 seconds, without a QR code.
+
+### Behind another proxy
+
+Caddy can be left out where another proxy owns ports 80 and 443: `docker compose up wa-mcp` starts only the server, on `127.0.0.1`. The server reads no forwarded header and trusts no proxy. It checks `Host` and, for forms and browsers, `Origin`, and builds every link from `PUBLIC_URL`. So a forged `X-Forwarded-*` header changes nothing, and the server knows no client address: its limits for registrations and passwords count all clients together.
+
+Tried with the block and the certbot command of the README, taken from the file: nginx 1.22.1 and certbot 2.1.0 on Debian, against Pebble, the test server of Let's Encrypt, which checked the domain over HTTP. The certificate was issued and installed without a question, HTTP redirected to HTTPS, and the tools, OAuth and a request of 20 MB worked through nginx.
 
 ### Testing on a computer behind a Cloudflare Tunnel
 
