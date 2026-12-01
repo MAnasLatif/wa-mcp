@@ -81,3 +81,55 @@ describe("createHttpServer", () => {
     expect(logs).not.toContain("private detail");
   });
 });
+
+describe("icons", () => {
+  let server: Server | undefined;
+
+  afterEach(async () => {
+    await new Promise((resolve) => server?.close(resolve) ?? resolve(undefined));
+    server = undefined;
+  });
+
+  async function open(path: string, method = "GET"): Promise<Response> {
+    const handler = createMcpRequestHandler(
+      [],
+      () => undefined,
+      createLogger({ write: () => true }),
+    );
+    server = createHttpServer({
+      publicUrl: new URL("http://localhost"),
+      accessToken: TOKEN,
+      allowLocal: true,
+      handler,
+      logger: createLogger({ write: () => true }),
+    });
+    const listening = server;
+    await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", resolve));
+    const { port } = listening.address() as AddressInfo;
+    return fetch(`http://127.0.0.1:${port}${path}`, { method });
+  }
+
+  it.each([
+    ["/favicon.ico", "image/x-icon"],
+    ["/apple-touch-icon.png", "image/png"],
+    ["/logo-96.png", "image/png"],
+    ["/logo-512.png", "image/png"],
+  ])("serves %s without a token, cached and sandboxed", async (path, type) => {
+    const response = await open(path);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(type);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=604800");
+    expect(response.headers.get("content-security-policy")).toContain("sandbox");
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100);
+  });
+
+  it("answers HEAD without a body, and refuses other methods", async () => {
+    const head = await open("/favicon.ico", "HEAD");
+    expect(head.status).toBe(200);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+    await new Promise((resolve) => server?.close(resolve));
+
+    expect((await open("/favicon.ico", "POST")).status).toBe(405);
+  });
+});

@@ -9,6 +9,7 @@ import { isOAuthPath, type OAuthHandler, RESOURCE_METADATA_PATH } from "../oauth
 import type { SignInHandler } from "../sign-in/sign-in-route.js";
 import type { SetupHandler } from "../webhooks/setup-route.js";
 import { createAuthenticator } from "./access.js";
+import { BRAND_FILES } from "./brand.js";
 import { MAX_REQUEST_BYTES } from "./mcp-server.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -71,6 +72,9 @@ function routeOf(path: string): string {
   if (path === "/mcp" || path === "/health") {
     return path;
   }
+  if (BRAND_FILES.has(path)) {
+    return "/icon";
+  }
   if (path.startsWith(MEDIA_PREFIX)) {
     return "/media";
   }
@@ -127,6 +131,23 @@ export function createHttpServer(options: HttpServerOptions): Server {
     await handleMcp(authenticated, response);
   };
 
+  /** The logo and icons, which change only with a release, so browsers may keep them a week. */
+  const serveIcon = (path: string, request: IncomingMessage, response: ServerResponse): void => {
+    const file = BRAND_FILES.get(path);
+    if (file === undefined || (request.method !== "GET" && request.method !== "HEAD")) {
+      sendJson(response, 405, { error: "Method not allowed." }, { allow: "GET, HEAD" });
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": file.type,
+      "content-length": String(file.body.length),
+      "cache-control": "public, max-age=604800",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+    response.end(request.method === "HEAD" ? undefined : file.body);
+  };
+
   const serveHealth = (request: IncomingMessage, response: ServerResponse): void => {
     if (request.method === "GET" || request.method === "HEAD") {
       sendJson(response, 200, { status: "ok" });
@@ -160,6 +181,10 @@ export function createHttpServer(options: HttpServerOptions): Server {
 
     if (path === "/health") {
       serveHealth(request, response);
+    } else if (route === "/icon") {
+      if (hasValidHost(request, response)) {
+        serveIcon(path, request, response);
+      }
     } else if (path === "/mcp") {
       serveMcp(request, response).catch(fail);
     } else if (route === "/approve" && options.approvals !== undefined) {

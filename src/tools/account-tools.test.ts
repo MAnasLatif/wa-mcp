@@ -1,10 +1,7 @@
-import { Buffer } from "node:buffer";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import jsqr from "jsqr";
-import { PNG } from "pngjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEvents } from "../accounts/session.js";
 import { createLogger } from "../logging/logger.js";
@@ -224,20 +221,29 @@ describe("account tools", () => {
     );
   });
 
-  it("returns the QR code as an image that can be scanned, and never as text", async () => {
+  it("gives a link to the sign-in page, and never the QR code itself", async () => {
     const id = await add();
     await call("wa_connect_account", { account_id: id });
     sessions[0]?.onQrCode(QR_CODE);
 
     const { image, text } = await call("wa_get_sign_in_code", { account_id: id });
 
-    expect(image?.mimeType).toBe("image/png");
-    const png = PNG.sync.read(Buffer.from(image?.data ?? "", "base64"));
-    expect(jsqr.default(new Uint8ClampedArray(png.data), png.width, png.height)?.data).toBe(
-      QR_CODE,
-    );
+    expect(image).toBeUndefined();
+    expect(text).toMatch(/http:\/\/localhost\/sign-in\/[A-Za-z0-9_-]{43}/);
+    expect(text).toContain("says when the scan is complete");
     expect(text).not.toContain(QR_CODE.slice(0, 20));
     expect(logs).not.toContain(QR_CODE.slice(0, 20));
+  });
+
+  it("says when the code was scanned and the account is signing in", async () => {
+    const id = await add();
+    await call("wa_connect_account", { account_id: id });
+    sessions[0]?.onQrCode(QR_CODE);
+    sessions[0]?.onSigningIn();
+
+    const { text } = await call("wa_get_sign_in_code", { account_id: id });
+
+    expect(text).toContain("The code was scanned");
   });
 
   it("says how old the code is, and what to do when no new one arrives", async () => {
@@ -251,10 +257,10 @@ describe("account tools", () => {
       const fresh = await call("wa_get_sign_in_code", { account_id: id });
       expect(fresh.text).toContain("arrived 0 seconds ago");
       expect(fresh.text).toContain("wa_list_accounts until the account is connected");
+      expect(fresh.image).toBeUndefined();
 
       vi.setSystemTime(new Date("2026-12-01T10:01:30Z"));
       const stale = await call("wa_get_sign_in_code", { account_id: id });
-      expect(stale.image?.mimeType).toBe("image/png");
       expect(stale.text).toContain("No new code has arrived for 90 seconds");
       expect(stale.text).toContain("wa_disconnect_account and then wa_connect_account");
     } finally {

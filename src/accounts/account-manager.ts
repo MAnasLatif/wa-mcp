@@ -46,7 +46,8 @@ export type SignInState =
       readonly pairingCode?: string;
     }
   | { readonly kind: "connected" }
-  | { readonly kind: "pending" }
+  /** Starting, or, with scanned, signing in after the owner scanned the code. */
+  | { readonly kind: "pending"; readonly scanned?: true }
   | { readonly kind: "disconnected"; readonly problem?: AccountProblem };
 
 export { AccountError } from "./errors.js";
@@ -239,12 +240,21 @@ export class AccountManager {
     return code;
   }
 
-  /** Waits for something that the owner can act on, but never longer than the given time. */
+  /**
+   * Waits for something that the owner can act on, or for the scan, but never longer than the
+   * given time.
+   */
   async waitForSignIn(id: string, timeoutMs: number, signal?: AbortSignal): Promise<SignInState> {
     const account = this.#get(id);
     const deadline = Date.now() + timeoutMs;
     let state = signInState(account);
-    while (state.kind === "pending" && Date.now() < deadline && !signal?.aborted) {
+    // After the scan, the owner has done their part, so the caller hears of it at once.
+    while (
+      state.kind === "pending" &&
+      state.scanned !== true &&
+      Date.now() < deadline &&
+      !signal?.aborted
+    ) {
       await waitForChange(account, deadline - Date.now(), signal);
       state = signInState(account);
     }
@@ -508,6 +518,8 @@ function signInState(account: Account): SignInState {
             ageMs: Date.now() - account.qrCodeAt,
             ...(account.pairingCode === undefined ? {} : { pairingCode: account.pairingCode }),
           };
+    case "signing_in":
+      return { kind: "pending", scanned: true };
     default:
       return { kind: "pending" };
   }

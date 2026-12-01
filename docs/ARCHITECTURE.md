@@ -44,7 +44,7 @@ flowchart LR
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Implemented |
-| Temporary pages | QR codes, pairing codes, approvals and webhook setup | Implemented |
+| Temporary pages | QR codes, pairing codes, approvals, client consent and webhook setup, in one shared look (`src/server/html-page.ts`) | Implemented |
 | Webhooks | Store webhooks in SQLite, match new messages, sign and deliver them | Implemented |
 
 Dependencies point one way: tools, then policy, then accounts, then storage. Tools never reach WhatsApp directly, so no tool can skip permissions or confirmation.
@@ -471,10 +471,10 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 
 ## Sign-in page and pairing code
 
-Some clients show no images, and a phone cannot scan its own screen (SRS section 6).
+QR codes are shown only on this page (decision D41): it replaces the code as WhatsApp does, and says when the scan and the sign-in are complete. A phone cannot scan its own screen, so a pairing code is offered too (SRS section 6).
 
-- `wa_get_sign_in_code` returns the QR code as an image and a link, `PUBLIC_URL/sign-in/<token>`. The token is 32 random bytes and is never logged. An account has one link at a time, so asking again gives the same page. It works for 10 minutes, and stops once the account is signed in or removed. At most 100 links are kept.
-- The page shows the current QR code as inline SVG on a white ground, which phones read in either theme, or the pairing code once there is one, and then the result. It loads itself again every 10 seconds with a `refresh` meta tag, so it needs no script. It uses the headers of the approval page: `default-src 'none'`, no framing, no caching, and no referrer to other sites. It follows the system theme, uses relative sizes, and gives the QR code a text alternative.
+- `wa_get_sign_in_code` waits up to 10 seconds for a code, and returns a link, `PUBLIC_URL/sign-in/<token>`. The token is 32 random bytes and is never logged. An account has one link at a time, so asking again gives the same page. It works for 10 minutes, and stops once the account is signed in or removed. At most 100 links are kept.
+- The page shows the current QR code as inline SVG on a white ground, which phones read in either theme, or the pairing code once there is one. After the scan it says "Scan complete" while WhatsApp signs in, and then "Sign-in complete". It loads itself again every 10 seconds with a `refresh` meta tag, so it needs no script. It uses the headers of the approval page: `default-src 'none'`, no framing, no caching, and no referrer to other sites. It follows the system theme, uses relative sizes, and gives the QR code a text alternative.
 - `wa_request_pairing_code` asks WhatsApp for an 8-character code for the account's own number, while the account waits for sign-in. WhatsApp shows a notification on that phone and replaces the code about every three minutes; the server keeps the latest one for the page and for `wa_get_sign_in_code`. A request waits at most 30 seconds.
 
 Tested with a real number: the page opened through the public address with its QR code and headers, a pairing code came in 0.9 seconds, the page and `wa_get_sign_in_code` then showed it, and the link answered 404 after the test account was removed.
@@ -575,7 +575,7 @@ sequenceDiagram
 - For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
 - A delivery holds only the IDs of the account, the chat, the sender and the message, and the time; the owner's system reads the message through MCP. It is stored before it is sent, so that a restart sends it. Deliveries go out at once and side by side, up to 16 at a time, so messages that arrive together are reported together; each failed one is tried again on its own. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
 - Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
-- The page lists up to 500 chats of the account, newest first, groups apart from contacts, and takes other IDs as text. It works also while the account is disconnected, without the list.
+- The page asks in four numbered steps: a name, the web address, the chats, and the owner password. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
 
 ## Environments
 

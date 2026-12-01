@@ -155,7 +155,7 @@ describe("sign-in page and pairing code", () => {
 
     sessions[0]?.onSigningIn();
 
-    expect(await (await open(path)).text()).toContain("checking the sign-in");
+    expect(await (await open(path)).text()).toContain("Scan complete.");
   });
 
   it("answers only GET and HEAD on the public host, and nothing for unknown links", async () => {

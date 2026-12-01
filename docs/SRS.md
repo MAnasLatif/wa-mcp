@@ -80,8 +80,7 @@ The server acts only on client requests. It must not reply to incoming messages 
 - Connect WhatsApp accounts through QR codes.
 - Offer a pairing code as an alternative, for users whose only screen is the phone being linked.
 - Allow account authentication directly through MCP.
-- Return QR codes as images within AI conversations where supported.
-- Provide a secure temporary webpage as a fallback.
+- Show QR codes on a secure temporary webpage, whose link the AI conversation gives, and not as images in the conversation (D41).
 - Automatically detect disconnected or expired sessions.
 - Inform the user when reauthentication is required and provide a fresh QR code.
 - Resume functionality after successful authentication.
@@ -225,6 +224,7 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D39 | Clients choose the chats of a webhook, and list, test, pause, resume and delete webhooks, in the conversation, at the owner's request, and only with the manage permission. A webhook may start without chats. Choosing chats needs only the client's own prompt, because messages still go only to the address that the owner chose. Deleting needs only the client's own prompt too: it stops sending and reveals nothing, and adding the webhook again needs the owner. No tool shows a header value, a secret, the path of an endpoint, or message content. |
 | D40 | Deliveries are sent at once and side by side, at the owner's request: messages that arrive together give calls at the same time, and a failed one is tried again on its own, so the receiver orders them by their time if it needs to. A delivery is sent at least once: it is stored before it is sent, tried up to seven times within about two hours with the same `webhook-id`, and sent again after a restart. After five failed deliveries in a row, the webhook is turned off. Only new messages from other people are sent, without the account's own messages, statuses and channel posts. Messages that arrive while an account is disconnected or a webhook is paused are not sent later. |
 
+| D41 | QR codes are shown only on the sign-in page, at the owner's request, and no longer as images in the conversation: `wa_get_sign_in_code` returns the page's link. The page loads the newest code by itself while WhatsApp replaces it, says when the scan is complete and when the sign-in is complete, so the owner never asks for a new code by hand. A pairing code is still given as text, because the owner types it on the phone. All pages share one simple look in the spirit of WhatsApp, with plain words, no script, no images and nothing loaded from elsewhere. |
 ## 14. Webhooks
 
 - The owner can add webhooks to an account, each with a name, an https endpoint, optional headers and an optional signing secret of their own (D38). A webhook listens to all chats, or to chosen contacts and groups, which the page or a client chooses, also later (D39).

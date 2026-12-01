@@ -35,6 +35,8 @@ WORKDIR /app
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
+# The logo and icons that the pages show and browsers ask for.
+COPY assets/favicon.ico assets/apple-touch-icon.png assets/logo-96.png assets/logo-512.png ./assets/
 USER node
 EXPOSE 3000
 # Starting Node.js for the check takes seconds with a tenth of a processor. Compose passes an
