@@ -159,6 +159,35 @@ export interface LabelView {
   readonly color: string;
 }
 
+/** Changes to a group. A missing field stays as it is. */
+export interface GroupSettings {
+  readonly subject?: string;
+  readonly description?: string;
+  readonly messagesAdminsOnly?: boolean;
+  readonly infoAdminsOnly?: boolean;
+  readonly addMembersAdminsOnly?: boolean;
+}
+
+export type MemberAction = "add" | "remove" | "promote" | "demote" | "approve" | "reject";
+
+export interface MemberResult {
+  readonly id: string;
+  readonly ok: boolean;
+  /** What WhatsApp answered for this member. */
+  readonly message: string;
+}
+
+export interface MembershipRequest {
+  readonly id: string;
+  readonly requestedAt: string | null;
+}
+
+export interface InviteInfo {
+  readonly groupId: string | null;
+  readonly subject: string | null;
+  readonly size: number | null;
+}
+
 /** Changes to the state of a chat. A missing field stays as it is. */
 export interface ChatChanges {
   readonly archived?: boolean;
@@ -224,4 +253,31 @@ export interface WhatsAppPort {
   votePoll(messageId: string, options: readonly string[]): Promise<void>;
   /** Pins a message for the given time, or unpins it with null. */
   pinMessage(messageId: string, durationSeconds: number | null): Promise<void>;
+  /** @throws {AccountError} when the chat is not a group or the account is not allowed */
+  updateGroup(chatId: string, settings: GroupSettings): Promise<ChatDetails>;
+  /** Sets or removes the picture of a group, or of the account itself with a null chat. */
+  setPicture(chatId: string | null, file: OutgoingFile | null): Promise<void>;
+  /** The invite code of a group, for https://chat.whatsapp.com/<code>. */
+  getGroupInvite(chatId: string): Promise<string>;
+  /** Makes the old invite code useless and returns a new one. */
+  revokeGroupInvite(chatId: string): Promise<string>;
+  getInviteInfo(code: string): Promise<InviteInfo>;
+  /** Joins a group by its invite code and returns its chat ID. */
+  joinGroup(code: string): Promise<string>;
+  changeGroupMembers(
+    chatId: string,
+    action: MemberAction,
+    memberIds: readonly string[],
+  ): Promise<readonly MemberResult[]>;
+  listMembershipRequests(chatId: string): Promise<readonly MembershipRequest[]>;
+  leaveGroup(chatId: string): Promise<void>;
+  createGroup(
+    name: string,
+    memberIds: readonly string[],
+  ): Promise<{ readonly chatId: string; readonly members: readonly MemberResult[] }>;
+  setBlocked(contactId: string, blocked: boolean): Promise<void>;
+  updateMyProfile(changes: { readonly name?: string; readonly about?: string }): Promise<void>;
+  /** Saves a phone number in the phone's address book, or changes its name. */
+  saveContact(phoneNumber: string, firstName: string, lastName: string): Promise<void>;
+  deleteSavedContact(phoneNumber: string): Promise<void>;
 }

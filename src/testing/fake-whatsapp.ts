@@ -7,10 +7,16 @@ import type {
   ChatSummary,
   ContactDetails,
   ContactView,
+  GroupSettings,
+  InviteInfo,
   LabelView,
   MediaFile,
+  MemberAction,
+  MemberResult,
+  MembershipRequest,
   MessageDetails,
   MessageView,
+  OutgoingFile,
   SendRequest,
   SentMessage,
   StatusUpdate,
@@ -209,6 +215,95 @@ export class FakePort implements WhatsAppPort {
   async pinMessage(messageId: string, durationSeconds: number | null): Promise<void> {
     this.#known(messageId);
     this.changes.push(`pin:${messageId}:${durationSeconds}`);
+  }
+
+  async updateGroup(chatId: string, settings: GroupSettings): Promise<ChatDetails> {
+    await this.#groupOf(chatId);
+    this.changes.push(`group:${chatId}:${JSON.stringify(settings)}`);
+    return this.getChat(chatId);
+  }
+
+  async setPicture(chatId: string | null, file: OutgoingFile | null): Promise<void> {
+    this.changes.push(`picture:${chatId}:${file === null ? "none" : file.data.length}`);
+  }
+
+  async getGroupInvite(chatId: string): Promise<string> {
+    await this.#groupOf(chatId);
+    return "AbCdEfGhIjKlMnOp";
+  }
+
+  async revokeGroupInvite(chatId: string): Promise<string> {
+    await this.#groupOf(chatId);
+    this.changes.push(`revoke:${chatId}`);
+    return "NewCodeNewCode12";
+  }
+
+  async getInviteInfo(code: string): Promise<InviteInfo> {
+    if (code !== "AbCdEfGhIjKlMnOp") {
+      throw new NotFoundError("This invite code is not valid, or it was revoked.");
+    }
+    return { groupId: "120@g.us", subject: "Family", size: 5 };
+  }
+
+  async joinGroup(code: string): Promise<string> {
+    this.changes.push(`join:${code}`);
+    return "120@g.us";
+  }
+
+  async changeGroupMembers(
+    chatId: string,
+    action: MemberAction,
+    memberIds: readonly string[],
+  ): Promise<readonly MemberResult[]> {
+    await this.#groupOf(chatId);
+    this.changes.push(`members:${chatId}:${action}:${memberIds.join(",")}`);
+    return memberIds.map((id) => ({ id, ok: true, message: "Done." }));
+  }
+
+  async listMembershipRequests(chatId: string): Promise<readonly MembershipRequest[]> {
+    await this.#groupOf(chatId);
+    return [{ id: "5@c.us", requestedAt: "2026-12-01T10:00:00.000Z" }];
+  }
+
+  async leaveGroup(chatId: string): Promise<void> {
+    await this.#groupOf(chatId);
+    this.changes.push(`leave:${chatId}`);
+  }
+
+  async createGroup(
+    name: string,
+    memberIds: readonly string[],
+  ): Promise<{ readonly chatId: string; readonly members: readonly MemberResult[] }> {
+    this.changes.push(`create:${name}:${memberIds.join(",")}`);
+    return {
+      chatId: "777@g.us",
+      members: memberIds.map((id) => ({ id, ok: true, message: "Done." })),
+    };
+  }
+
+  async setBlocked(contactId: string, blocked: boolean): Promise<void> {
+    this.changes.push(`blocked:${contactId}:${blocked}`);
+  }
+
+  async updateMyProfile(changes: {
+    readonly name?: string;
+    readonly about?: string;
+  }): Promise<void> {
+    this.changes.push(`profile:${JSON.stringify(changes)}`);
+  }
+
+  async saveContact(phoneNumber: string, firstName: string, lastName: string): Promise<void> {
+    this.changes.push(`save:${phoneNumber}:${firstName}:${lastName}`);
+  }
+
+  async deleteSavedContact(phoneNumber: string): Promise<void> {
+    this.changes.push(`unsave:${phoneNumber}`);
+  }
+
+  async #groupOf(chatId: string): Promise<void> {
+    if (!(await this.getChat(chatId)).isGroup) {
+      throw new AccountError("This chat is not a group.");
+    }
   }
 
   /** Message IDs that contain "missing" do not exist. */

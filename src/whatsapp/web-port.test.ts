@@ -88,6 +88,18 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     getChatsByLabelId: vi.fn(async () => [webChat()]),
     getBlockedContacts: vi.fn(async () => [webContact({ isBlocked: true })]),
     getCommonGroups: vi.fn(async () => [id("120@g.us")]),
+    setProfilePicture: vi.fn(async () => true),
+    deleteProfilePicture: vi.fn(async () => true),
+    getInviteInfo: vi.fn(async () => ({ id: id("120@g.us"), subject: "Family", size: 5 })),
+    acceptInvite: vi.fn(async () => "120@g.us"),
+    createGroup: vi.fn(async () => ({
+      gid: id("777@g.us"),
+      participants: { "1@c.us": { statusCode: 200, message: "ok" } },
+    })),
+    setDisplayName: vi.fn(async () => true),
+    setStatus: vi.fn(async () => undefined),
+    saveOrEditAddressbookContact: vi.fn(async () => undefined),
+    deleteAddressbookContact: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -812,6 +824,237 @@ describe("WebPort", () => {
 
     expect(changeLabels).toHaveBeenCalledWith(["5", "6"]);
     await expect(new WebPort(reader()).setChatLabels("1@c.us", [])).rejects.toThrow("cannot label");
+  });
+  describe("groups", () => {
+    function group(overrides: Partial<WebChat> = {}) {
+      const calls: string[] = [];
+      const record = (name: string, answer: unknown = true) =>
+        async function (this: WebChat, ...args: unknown[]) {
+          calls.push(`${name}${args.length ? ` ${JSON.stringify(args)}` : ""}`);
+          return answer as never;
+        };
+      const chat = webChat({
+        id: id("120@g.us"),
+        isGroup: true,
+        setSubject: record("subject"),
+        setDescription: record("description"),
+        setMessagesAdminsOnly: record("messagesAdminsOnly"),
+        setInfoAdminsOnly: record("infoAdminsOnly"),
+        setAddMembersAdminsOnly: record("addMembersAdminsOnly"),
+        setPicture: record("setPicture"),
+        deletePicture: record("deletePicture"),
+        getInviteCode: record("getInviteCode", "AbCdEfGhIjKl"),
+        revokeInvite: record("revokeInvite"),
+        addParticipants: record("add", {
+          "1@c.us": { code: 200, message: "ok" },
+          "2@c.us": { code: 403, message: "privacy" },
+        }),
+        removeParticipants: record("remove", { status: 200 }),
+        promoteParticipants: record("promote", { status: 401 }),
+        demoteParticipants: record("demote", { status: 200 }),
+        getGroupMembershipRequests: record("requests", [
+          { id: id("5@c.us"), t: 1_796_083_200 },
+          { id: "raw" },
+        ]),
+        approveGroupMembershipRequests: record("approve", [
+          { requesterId: "5@c.us", message: "ok" },
+        ]),
+        rejectGroupMembershipRequests: record("reject", [
+          { requesterId: ["5@c.us"], error: 404, message: "gone" },
+        ]),
+        leave: record("leave"),
+        ...overrides,
+      });
+      return { calls, port: new WebPort(reader({ getChatById: async () => chat })) };
+    }
+
+    it("changes the settings that are given, in order", async () => {
+      const { calls, port } = group();
+
+      await port.updateGroup("120@g.us", {
+        subject: "S",
+        description: "D",
+        messagesAdminsOnly: true,
+        infoAdminsOnly: false,
+        addMembersAdminsOnly: true,
+      });
+
+      expect(calls).toEqual([
+        'subject ["S"]',
+        'description ["D"]',
+        "messagesAdminsOnly [true]",
+        "infoAdminsOnly [false]",
+        "addMembersAdminsOnly [true]",
+      ]);
+    });
+
+    it("explains a setting that WhatsApp refused, and a chat that is not a group", async () => {
+      const { port } = group({ setSubject: async () => false });
+      await expect(port.updateGroup("120@g.us", { subject: "S" })).rejects.toThrow(
+        "Only group admins",
+      );
+
+      const person = new WebPort(reader());
+      await expect(person.updateGroup("111@c.us", { subject: "S" })).rejects.toThrow("not a group");
+    });
+
+    it("sets and removes the picture of a group and of the account", async () => {
+      const { calls, port } = group();
+      const file = {
+        data: Buffer.from("png"),
+        mimeType: "image/png",
+        fileName: "p",
+        sendAs: "auto",
+      } as const;
+
+      await port.setPicture("120@g.us", file);
+      await port.setPicture("120@g.us", null);
+      expect(calls[0]).toMatch(/^setPicture /);
+      expect(calls[1]).toBe("deletePicture");
+
+      const own = new WebPort(reader());
+      await own.setPicture(null, file);
+      await own.setPicture(null, null);
+      const refused = new WebPort(reader({ setProfilePicture: async () => false }));
+      await expect(refused.setPicture(null, file)).rejects.toThrow("did not accept the picture");
+    });
+
+    it("reads and replaces the invite, and explains a refusal", async () => {
+      const { calls, port } = group();
+
+      expect(await port.getGroupInvite("120@g.us")).toBe("AbCdEfGhIjKl");
+      expect(await port.revokeGroupInvite("120@g.us")).toBe("AbCdEfGhIjKl");
+      expect(calls).toContain("revokeInvite");
+
+      const notAdmin = group({ getInviteCode: async () => Promise.reject(new Error("401")) });
+      await expect(notAdmin.port.getGroupInvite("120@g.us")).rejects.toThrow("Only group admins");
+    });
+
+    it("maps the answers for added, removed, promoted and requested members", async () => {
+      const { port } = group();
+
+      expect(
+        await port.changeGroupMembers("120@g.us", "add", ["1@c.us", "2@c.us", "3@c.us"]),
+      ).toEqual([
+        { id: "1@c.us", ok: true, message: "ok" },
+        { id: "2@c.us", ok: false, message: "privacy" },
+        { id: "3@c.us", ok: false, message: "No answer for this member." },
+      ]);
+      expect(await port.changeGroupMembers("120@g.us", "remove", ["1@c.us"])).toEqual([
+        { id: "1@c.us", ok: true, message: "Done." },
+      ]);
+      expect((await port.changeGroupMembers("120@g.us", "promote", ["1@c.us"]))[0]).toMatchObject({
+        ok: false,
+      });
+      expect(await port.changeGroupMembers("120@g.us", "approve", ["5@c.us", "6@c.us"])).toEqual([
+        { id: "5@c.us", ok: true, message: "ok" },
+        { id: "6@c.us", ok: false, message: "No answer for this request." },
+      ]);
+      expect(await port.changeGroupMembers("120@g.us", "reject", ["5@c.us"])).toEqual([
+        { id: "5@c.us", ok: false, message: "gone" },
+      ]);
+      expect(await port.listMembershipRequests("120@g.us")).toEqual([
+        { id: "5@c.us", requestedAt: "2026-12-01T00:00:00.000Z" },
+        { id: "raw", requestedAt: null },
+      ]);
+    });
+
+    it("explains an add that WhatsApp refused as a whole, and leaves", async () => {
+      const { calls, port } = group({ addParticipants: async () => "Not admin" });
+
+      await expect(port.changeGroupMembers("120@g.us", "add", ["1@c.us"])).rejects.toThrow(
+        "Not admin",
+      );
+      await port.leaveGroup("120@g.us");
+      expect(calls).toContain("leave");
+    });
+  });
+
+  it("looks up an invite, joins, and explains a bad one", async () => {
+    expect(await new WebPort(reader()).getInviteInfo("Code12345678")).toEqual({
+      groupId: "120@g.us",
+      subject: "Family",
+      size: 5,
+    });
+    expect(
+      await new WebPort(reader({ getInviteInfo: async () => ({}) })).getInviteInfo("Code12345678"),
+    ).toEqual({
+      groupId: null,
+      subject: null,
+      size: null,
+    });
+    await expect(
+      new WebPort(
+        reader({ getInviteInfo: async () => Promise.reject(new Error("404")) }),
+      ).getInviteInfo("x"),
+    ).rejects.toThrow(NotFoundError);
+    expect(await new WebPort(reader()).joinGroup("Code12345678")).toBe("120@g.us");
+    await expect(
+      new WebPort(
+        reader({ acceptInvite: async () => Promise.reject(new Error("gone")) }),
+      ).joinGroup("x"),
+    ).rejects.toThrow("did not accept this invite");
+  });
+
+  it("creates a group and reports each member, or explains a refusal", async () => {
+    expect(await new WebPort(reader()).createGroup("Trip", ["1@c.us", "2@c.us"])).toEqual({
+      chatId: "777@g.us",
+      members: [
+        { id: "1@c.us", ok: true, message: "ok" },
+        { id: "2@c.us", ok: false, message: "No answer for this member." },
+      ],
+    });
+    await expect(
+      new WebPort(reader({ createGroup: async () => "CreateGroupError" })).createGroup("Trip", [
+        "1@c.us",
+      ]),
+    ).rejects.toThrow("did not create the group");
+  });
+
+  it("blocks and unblocks through the contact, and explains an unknown one", async () => {
+    const calls: string[] = [];
+    const person = webContact({
+      block: async () => {
+        calls.push("block");
+        return true;
+      },
+      unblock: async () => {
+        calls.push("unblock");
+        return true;
+      },
+    });
+    const port = new WebPort(reader({ getContactById: async () => person }));
+
+    await port.setBlocked("1@c.us", true);
+    await port.setBlocked("1@c.us", false);
+    expect(calls).toEqual(["block", "unblock"]);
+    await expect(
+      new WebPort(
+        reader({ getContactById: async () => Promise.reject(new Error("x")) }),
+      ).setBlocked("1@c.us", true),
+    ).rejects.toThrow(NotFoundError);
+  });
+
+  it("changes the profile and the address book", async () => {
+    const setDisplayName = vi.fn(async () => true);
+    const setStatus = vi.fn(async () => undefined);
+    const saveOrEditAddressbookContact = vi.fn(async () => undefined);
+    const deleteAddressbookContact = vi.fn(async () => undefined);
+    const port = new WebPort(
+      reader({ setDisplayName, setStatus, saveOrEditAddressbookContact, deleteAddressbookContact }),
+    );
+
+    await port.updateMyProfile({ name: "Anas", about: "Busy" });
+    await port.saveContact("923001234567", "Ali", "Khan");
+    await port.deleteSavedContact("923001234567");
+
+    expect(setDisplayName).toHaveBeenCalledWith("Anas");
+    expect(setStatus).toHaveBeenCalledWith("Busy");
+    expect(saveOrEditAddressbookContact).toHaveBeenCalledWith("923001234567", "Ali", "Khan", true);
+    expect(deleteAddressbookContact).toHaveBeenCalledWith("923001234567");
+    await expect(
+      new WebPort(reader({ setDisplayName: async () => false })).updateMyProfile({ name: "x" }),
+    ).rejects.toThrow("did not accept the name");
   });
 });
 

@@ -17,6 +17,7 @@ import { registerAccountTools } from "./tools/account-tools.js";
 import { registerApprovalTools } from "./tools/approval-tools.js";
 import { registerComposeTools } from "./tools/compose-tools.js";
 import { registerDetailTools } from "./tools/detail-tools.js";
+import { registerGroupTools } from "./tools/group-tools.js";
 import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
 import { registerSendTools } from "./tools/send-tools.js";
@@ -117,6 +118,7 @@ export async function start(
       registerSendTools(accounts, journal, logger),
       registerComposeTools(accounts, journal, logger),
       registerApprovalTools(accounts, approvals, journal, configuration.publicUrl, logger),
+      registerGroupTools(accounts, approvals, configuration.publicUrl, logger),
     ],
     logger,
   );

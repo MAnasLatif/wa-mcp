@@ -1,32 +1,17 @@
 import { z } from "zod";
 import type { AccountManager } from "../accounts/account-manager.js";
 import { AccountError, UnknownResultError } from "../accounts/errors.js";
-import type {
-  ApprovalResult,
-  ApprovalStore,
-  ApprovalSummary,
-} from "../approvals/approval-store.js";
+import type { ApprovalStore } from "../approvals/approval-store.js";
 import type { Logger } from "../logging/logger.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
+import { ASKS, createAsk } from "./approval-request.js";
 import { accountId, chatId, messageId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** One approval reaches at most this many chats, so the owner can still read the list. */
 export const MAX_RECIPIENTS = 20;
-
-/** These tools only ask; the owner decides on a page that no client can use alone. */
-const ASKS = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-} as const;
-
-const APPROVAL_HELP =
-  "Give the owner the approval_url. The owner approves on that page with the owner password, which no client knows; " +
-  "the action then runs once, exactly as shown. Call wa_get_approval with the approval_id to see the result.";
 
 export function registerApprovalTools(
   manager: AccountManager,
@@ -35,22 +20,7 @@ export function registerApprovalTools(
   publicUrl: URL,
   logger: Logger,
 ): ToolRegistration {
-  /** Stores the action and returns the link for the owner. */
-  const ask = (summary: ApprovalSummary, run: () => Promise<ApprovalResult>) => {
-    if (!store.isAvailable) {
-      throw new AccountError(
-        "This action needs the owner's approval, and approvals are off. The owner must set OWNER_PASSWORD on the server first.",
-      );
-    }
-    const { id, token, expiresAt } = store.create(summary, run);
-    return jsonResult({
-      status: "waiting_for_owner",
-      approval_id: id,
-      approval_url: new URL(`/approve/${token}`, publicUrl).href,
-      expires_at: expiresAt.toISOString(),
-      next_step: APPROVAL_HELP,
-    });
-  };
+  const ask = createAsk(store, publicUrl);
 
   const accountName = (id: string) =>
     manager.list().find((account) => account.id === id)?.name ?? id;
