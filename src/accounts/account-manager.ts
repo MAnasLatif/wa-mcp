@@ -21,7 +21,19 @@ export interface AccountSummary {
   readonly name: string;
   readonly status: AccountStatus;
   readonly problem?: AccountProblem;
+  /** When the server tries to connect again by itself, as an ISO date. */
+  readonly nextRetryAt?: string;
 }
+
+export interface AccountManagerOptions {
+  /** Deletes the session of an account from the data volume. */
+  readonly deleteProfile?: (accountId: string) => Promise<void>;
+  /** The waits before each automatic try to connect again. */
+  readonly retryDelaysMs?: readonly number[];
+}
+
+/** Five tries within about eight minutes, so that a short outage heals without the owner. */
+export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
 
 export type SignInState =
   | { readonly kind: "code"; readonly code: string; readonly ageMs: number }
@@ -33,7 +45,7 @@ export { AccountError } from "./errors.js";
 
 interface Account {
   readonly id: string;
-  readonly name: string;
+  name: string;
   /** Whether the account is connected again after a restart. */
   connect: boolean;
   status: AccountStatus;
@@ -44,6 +56,10 @@ interface Account {
   /** How many codes the current session has received. */
   qrCodeCount: number;
   session: WhatsAppSession | undefined;
+  /** Automatic tries to connect again since the last successful connection. */
+  retries: number;
+  retryTimer: NodeJS.Timeout | undefined;
+  nextRetryAt: number | undefined;
   /** Runs connecting and disconnecting one after another, so that no browser is left behind. */
   queue: Promise<void>;
   readonly watchers: Set<() => void>;
@@ -52,18 +68,34 @@ interface Account {
 /** Close reasons after which connecting again needs the owner, so a restart does not retry. */
 const NEEDS_OWNER: ReadonlySet<AccountProblem> = new Set(["signed_out", "sign_in_expired"]);
 
+/**
+ * Close reasons after which the server tries again by itself. A conflict is left out, because
+ * WhatsApp Web was opened elsewhere and taking it back would push the other one out.
+ */
+const RETRYABLE: ReadonlySet<AccountProblem> = new Set(["connection_lost", "start_failed"]);
+
 export class AccountManager {
   readonly #accounts = new Map<string, Account>();
   readonly #createSession: SessionFactory;
   readonly #store: AccountStore;
   readonly #logger: Logger;
+  readonly #deleteProfile: (accountId: string) => Promise<void>;
+  readonly #retryDelaysMs: readonly number[];
   /** The latest write. The store runs writes in order, so this one finishes last. */
   #saving: Promise<void> = Promise.resolve();
+  #isStopping = false;
 
-  constructor(createSession: SessionFactory, store: AccountStore, logger: Logger) {
+  constructor(
+    createSession: SessionFactory,
+    store: AccountStore,
+    logger: Logger,
+    options: AccountManagerOptions = {},
+  ) {
     this.#createSession = createSession;
     this.#store = store;
     this.#logger = logger;
+    this.#deleteProfile = options.deleteProfile ?? (async () => undefined);
+    this.#retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
   }
 
   /** Reads the stored accounts, and connects again each one that was connected. */
@@ -92,16 +124,7 @@ export class AccountManager {
   }
 
   add(requestedName: string): AccountSummary {
-    const name = requestedName.trim().replace(/\s+/g, " ");
-    if (name === "" || name.length > MAX_NAME_LENGTH) {
-      throw new AccountError(`The name must have 1 to ${MAX_NAME_LENGTH} characters.`);
-    }
-    const isTaken = [...this.#accounts.values()].some(
-      (account) => account.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (isTaken) {
-      throw new AccountError("An account with this name already exists. Choose another name.");
-    }
+    const name = this.#validName(requestedName, undefined);
     const account = newAccount(`acc_${randomBytes(8).toString("hex")}`, name, false);
     this.#accounts.set(account.id, account);
     this.#logger.info("account.added", { accountId: account.id });
@@ -109,8 +132,47 @@ export class AccountManager {
     return summarize(account);
   }
 
+  rename(id: string, requestedName: string): AccountSummary {
+    const account = this.#get(id);
+    account.name = this.#validName(requestedName, account);
+    this.#save();
+    return summarize(account);
+  }
+
+  /**
+   * Signs the account out of WhatsApp, deletes its session and forgets it. A session that is
+   * not connected cannot be signed out, so the phone keeps showing it as a linked device.
+   */
+  async remove(id: string): Promise<void> {
+    const account = this.#get(id);
+    await this.#enqueue(account, async () => {
+      this.#cancelRetry(account);
+      const { session } = account;
+      account.session = undefined;
+      if (session !== undefined) {
+        try {
+          await session.logout();
+        } catch {
+          this.#logger.error("account.logout_failed", { accountId: account.id });
+        }
+      }
+      try {
+        await this.#deleteProfile(account.id);
+      } catch {
+        this.#logger.error("account.delete_failed", { accountId: account.id });
+      }
+      this.#accounts.delete(account.id);
+      this.#logger.info("account.removed", { accountId: account.id });
+      this.#update(account, "disconnected");
+      this.#save();
+    });
+    await this.#saving;
+  }
+
   async connect(id: string): Promise<AccountSummary> {
     const account = this.#get(id);
+    this.#cancelRetry(account);
+    account.retries = 0;
     await this.#enqueue(account, async () => {
       if (account.session === undefined) {
         this.#open(account);
@@ -122,6 +184,7 @@ export class AccountManager {
 
   async disconnect(id: string): Promise<AccountSummary> {
     const account = this.#get(id);
+    this.#cancelRetry(account);
     await this.#enqueue(account, () => this.#close(account, undefined));
     this.#setConnect(account, false);
     return summarize(account);
@@ -160,12 +223,63 @@ export class AccountManager {
    * for the last write, so that the next server reads the current list.
    */
   async stop(): Promise<void> {
+    this.#isStopping = true;
+    for (const account of this.#accounts.values()) {
+      this.#cancelRetry(account);
+    }
     await Promise.all(
       [...this.#accounts.values()].map((account) =>
         this.#enqueue(account, () => this.#close(account, undefined)),
       ),
     );
     await this.#saving;
+  }
+
+  /** Normalizes a name, and refuses an empty, long or taken one. */
+  #validName(requested: string, owner: Account | undefined): string {
+    const name = requested.trim().replace(/\s+/g, " ");
+    if (name === "" || name.length > MAX_NAME_LENGTH) {
+      throw new AccountError(`The name must have 1 to ${MAX_NAME_LENGTH} characters.`);
+    }
+    const isTaken = [...this.#accounts.values()].some(
+      (account) => account !== owner && account.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (isTaken) {
+      throw new AccountError("An account with this name already exists. Choose another name.");
+    }
+    return name;
+  }
+
+  /** Connects again after a wait that grows with every try, and gives up after the last. */
+  #scheduleRetry(account: Account): void {
+    const delay = this.#retryDelaysMs[account.retries];
+    if (delay === undefined) {
+      this.#logger.error("account.retries_exhausted", { accountId: account.id });
+      return;
+    }
+    account.retries += 1;
+    account.nextRetryAt = Date.now() + delay;
+    this.#logger.info("account.retry_scheduled", {
+      accountId: account.id,
+      attempt: account.retries,
+      delayMs: delay,
+    });
+    account.retryTimer = setTimeout(() => {
+      account.retryTimer = undefined;
+      account.nextRetryAt = undefined;
+      this.#enqueue(account, async () => {
+        if (account.session === undefined && account.connect && !this.#isStopping) {
+          this.#open(account);
+        }
+      }).catch(() => this.#logger.error("account.retry_failed", { accountId: account.id }));
+    }, delay);
+    account.retryTimer.unref();
+  }
+
+  #cancelRetry(account: Account): void {
+    clearTimeout(account.retryTimer);
+    account.retryTimer = undefined;
+    account.nextRetryAt = undefined;
   }
 
   #get(id: string): Account {
@@ -201,7 +315,11 @@ export class AccountManager {
     const session: WhatsAppSession = this.#createSession(account.id, {
       onQrCode: (code) => ifCurrent(() => this.#receiveCode(account, code)),
       onSigningIn: () => ifCurrent(() => this.#update(account, "signing_in")),
-      onReady: () => ifCurrent(() => this.#update(account, "connected")),
+      onReady: () =>
+        ifCurrent(() => {
+          account.retries = 0;
+          this.#update(account, "connected");
+        }),
       onClosed: closeLater,
     });
     account.session = session;
@@ -226,6 +344,14 @@ export class AccountManager {
     this.#update(account, "disconnected");
     if (problem !== undefined && NEEDS_OWNER.has(problem)) {
       this.#setConnect(account, false);
+    } else if (
+      problem !== undefined &&
+      RETRYABLE.has(problem) &&
+      account.connect &&
+      !this.#isStopping &&
+      this.#accounts.has(account.id)
+    ) {
+      this.#scheduleRetry(account);
     }
   }
 
@@ -288,14 +414,23 @@ function newAccount(id: string, name: string, connect: boolean): Account {
     qrCodeAt: 0,
     qrCodeCount: 0,
     session: undefined,
+    retries: 0,
+    retryTimer: undefined,
+    nextRetryAt: undefined,
     queue: Promise.resolve(),
     watchers: new Set(),
   };
 }
 
 function summarize(account: Account): AccountSummary {
-  const { id, name, status, problem } = account;
-  return { id, name, status, ...(problem === undefined ? {} : { problem }) };
+  const { id, name, status, problem, nextRetryAt } = account;
+  return {
+    id,
+    name,
+    status,
+    ...(problem === undefined ? {} : { problem }),
+    ...(nextRetryAt === undefined ? {} : { nextRetryAt: new Date(nextRetryAt).toISOString() }),
+  };
 }
 
 function signInState(account: Account): SignInState {

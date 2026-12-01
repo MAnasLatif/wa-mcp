@@ -16,6 +16,8 @@ export interface WhatsAppSession {
   start(): Promise<void>;
   /** Closes the connection and keeps the sign-in. Safe to call at any time, also more than once. */
   stop(): Promise<void>;
+  /** Signs the account out of WhatsApp, deletes its sign-in and closes the connection. */
+  logout(): Promise<void>;
   /** What the tools can do with the account. Usable once the session reported that it is ready. */
   readonly port: WhatsAppPort;
 }

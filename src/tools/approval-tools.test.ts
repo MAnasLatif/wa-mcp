@@ -315,6 +315,27 @@ describe("approval tools", () => {
     ).toBe(true);
   });
 
+  it("removes an account only after the owner approves", async () => {
+    const { id, serverPort } = await boot();
+
+    const asked = await call("wa_remove_account", { account_id: id });
+    const form = await page(String(asked.data["approval_url"]), serverPort);
+    expect(form.body).toContain("signed out of WhatsApp");
+    expect((await call("wa_list_accounts", {})).data["accounts"]).toHaveLength(1);
+
+    await page(String(asked.data["approval_url"]), serverPort, {
+      form: { password: PASSWORD, decision: "approve" },
+    });
+
+    expect((await call("wa_list_accounts", {})).data["accounts"]).toEqual([]);
+    expect(
+      (await call("wa_get_approval", { approval_id: asked.data["approval_id"] })).data,
+    ).toMatchObject({
+      result: { status: "removed", account_id: id },
+    });
+    expect((await call("wa_remove_account", { account_id: id })).text).toContain("no account");
+  });
+
   it("explains an unknown approval", async () => {
     await boot();
 

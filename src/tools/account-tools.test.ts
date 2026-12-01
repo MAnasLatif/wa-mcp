@@ -100,6 +100,7 @@ describe("account tools", () => {
     expect(hints).toEqual([
       ["wa_list_accounts", true, false],
       ["wa_add_account", false, false],
+      ["wa_rename_account", false, false],
       ["wa_connect_account", false, false],
       ["wa_get_sign_in_code", true, false],
       ["wa_disconnect_account", false, false],
@@ -121,6 +122,7 @@ describe("account tools", () => {
       ["wa_delete_message", false, true],
       ["wa_send_to_new_chat", false, false],
       ["wa_send_to_many", false, false],
+      ["wa_remove_account", false, true],
       ["wa_get_approval", true, false],
     ]);
   });
@@ -131,7 +133,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(21);
+    expect(acting).toHaveLength(23);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }
@@ -205,6 +207,16 @@ describe("account tools", () => {
         expect((await call("wa_get_sign_in_code", { account_id: id })).text).toMatch(/again/),
       );
     }
+  });
+
+  it("renames an account", async () => {
+    const id = await add();
+
+    expect((await call("wa_rename_account", { account_id: id, name: "Home" })).data).toMatchObject({
+      id,
+      name: "Home",
+    });
+    expect((await call("wa_rename_account", { account_id: id, name: "" })).isError).toBe(true);
   });
 
   it("says that an account must be connected before it has a code", async () => {

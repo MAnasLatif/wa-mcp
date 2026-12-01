@@ -34,6 +34,8 @@ export function chromeArguments(options: Pick<Browser, "sandbox">): string[] {
 export interface WebClient extends Pick<EventEmitter, "on">, WebReader {
   initialize(): Promise<void>;
   destroy(): Promise<void>;
+  /** Signs out of WhatsApp, closes the browser and deletes the profile. */
+  logout(): Promise<void>;
   readonly pupBrowser?: WebBrowser | undefined;
   readonly pupPage?: (WebPage & WebTab) | null | undefined;
 }
@@ -52,6 +54,9 @@ export interface WebSessionTimeouts {
   readonly openMs: number;
   readonly closeMs: number;
 }
+
+/** Signing out needs WhatsApp's server, so it gets longer than closing. */
+const LOGOUT_TIMEOUT_MS = 15_000;
 
 /** Together with the grace period for requests, closing stays under the 10 seconds that Docker allows. */
 export const DEFAULT_TIMEOUTS: WebSessionTimeouts = { openMs: 2_000, closeMs: 3_000 };
@@ -102,6 +107,23 @@ export class WebSession implements WhatsAppSession {
     };
     this.#client.pupBrowser?.once("disconnected", lost);
     this.#client.pupPage?.once("error", lost);
+  }
+
+  /**
+   * Signs out, so that the phone no longer lists this device. When WhatsApp does not answer in
+   * time, the browser is closed anyway, and the caller deletes the profile.
+   */
+  async logout(): Promise<void> {
+    if (this.#isStopped) {
+      return;
+    }
+    await settleWithin(this.#starting ?? Promise.resolve(), this.#timeouts.openMs);
+    const signedOut = await settleWithin(this.#client.logout(), LOGOUT_TIMEOUT_MS);
+    if (!signedOut) {
+      await this.stop();
+      return;
+    }
+    this.#isStopped = true;
   }
 
   async stop(): Promise<void> {
