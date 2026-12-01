@@ -49,6 +49,11 @@ Make one logical change per commit, and leave the project working after each one
 
 Pull requests are merged with a merge commit or rebased, so each of your commits is kept.
 
+## Release
+
+1. Set the version in `package.json`, and move the unreleased part of `CHANGELOG.md` under it. Tests keep the version in the README, `compose.yaml` and `.env.example` the same.
+2. After the pull request is merged and its checks passed, a maintainer pushes the tag `vX.Y.Z`. The workflow publishes the image and the release, with that part of the changelog as its notes.
+
 ## Issue status
 
 | Label | Meaning |

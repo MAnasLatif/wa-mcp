@@ -1,10 +1,10 @@
 # Security Policy
 
-This server will hold WhatsApp sessions and private conversations, so security reports come first.
+This server holds WhatsApp sessions and private conversations, so security reports come first. The [threat model](docs/ARCHITECTURE.md#threat-model) lists the known threats and how each is handled.
 
 ## Supported versions
 
-There is no release yet. Security fixes are made on `main`. After the first release, only the latest version receives fixes.
+Only the latest release receives security fixes. Update before you report a problem, and read the [release notes](https://github.com/MAnasLatif/wa-mcp/releases).
 
 ## Report a vulnerability
 
@@ -21,7 +21,7 @@ We reply as soon as we can. Please give us a reasonable time to fix the problem 
 
 In scope:
 
-- Access to an account, message or file without authorization, including one account reaching another
+- Access to an account, message or file without authorization, including one account reaching another, or a client using what the owner did not allow it
 - Sending or deleting without the required confirmation
 - Exposure of session data, tokens, encryption keys or secrets
 - Received messages that cause actions which bypass permissions or confirmation
