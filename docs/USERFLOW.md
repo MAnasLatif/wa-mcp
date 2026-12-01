@@ -68,14 +68,15 @@ flowchart TD
 
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
-## Session expires (planned)
+## Session expires (reconnecting implemented, pairing code planned)
 
-1. The server notices that an account is disconnected and tries to reconnect.
-2. If WhatsApp has revoked the session, the next call for that account says that sign-in is needed.
+1. The server notices that an account is disconnected. After a lost connection or a failed start it tries again by itself, up to five times, and `wa_list_accounts` shows when.
+2. If WhatsApp has revoked the session, or WhatsApp Web was opened elsewhere, it does not try again, and the next call for that account says what to do.
 3. The client requests a new QR code or pairing code, and the owner signs in.
 4. Other accounts keep working.
 
-## Disconnect or remove an account (planned)
+## Rename, disconnect or remove an account (implemented)
 
+- **Rename** changes the owner's name for the account.
 - **Disconnect** stops the account and keeps its session, so that it can reconnect without a QR code.
-- **Remove** needs approval outside the conversation. It logs the account out and deletes its session from the volume.
+- **Remove** needs approval outside the conversation. It logs the account out and deletes its session from the volume. An account that is not connected cannot be logged out, so the owner also removes it on the phone under Linked devices.

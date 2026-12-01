@@ -72,6 +72,7 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_add_account` | Adds an account |
 | `wa_connect_account` | Connects an account |
 | `wa_get_sign_in_code` | Returns the QR code as an image |
+| `wa_rename_account` | Renames an account |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
 | `wa_list_chats` | Lists chats, pinned first, with filters and pages |
 | `wa_get_chat` | Returns a chat, and a group's description and members |
@@ -91,6 +92,7 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_delete_message` | Asks the owner to approve deleting a message |
 | `wa_send_to_new_chat` | Asks the owner to approve a message to a new number |
 | `wa_send_to_many` | Asks the owner to approve one text to several chats |
+| `wa_remove_account` | Asks the owner to approve signing an account out and deleting it |
 | `wa_get_approval` | Says whether the owner approved, and returns the result |
 
 Deleting, writing to a new number and writing to several chats need your approval outside the conversation. Set `OWNER_PASSWORD` in `.env`. The client then gives you a link; on that page you see exactly what will happen and approve it with your password, which no client knows. The action runs once, and the link expires after 10 minutes.

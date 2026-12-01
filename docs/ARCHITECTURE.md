@@ -66,7 +66,12 @@ Logs are lines of JSON. They hold identifiers, states and counts, and never toke
 - whatsapp-web.js runs its event handlers detached. A rejection that nobody handles is logged and does not end the process, because it would disconnect every account.
 - A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
 
-Removing an account is not possible yet. Profiles stay in the volume at `/data`, which must be protected like a password.
+Profiles stay in the volume at `/data`, which must be protected like a password.
+
+- After a lost connection or a failed start, an account that should be connected tries again by itself after 5 seconds, 15 seconds, 45 seconds, 2 minutes and 5 minutes, and then gives up (decision D31). A successful connection starts the count over. A sign-out or an expired code needs the owner, and a conflict means that WhatsApp Web was opened elsewhere, so neither is retried. The owner's own connect or disconnect, and stopping the server, cancel a pending try. `wa_list_accounts` shows the reason and `nextRetryAt`.
+- Removing an account waits for approval outside the conversation. It signs the account out of WhatsApp, within 15 seconds or by closing the browser, deletes its profile folder, and removes it from the list.
+
+Tested with a real account: after its browser process was killed, it was connected again 11 seconds later without a QR code, after the first try at 5 seconds. A test account that was not signed in was removed through an approval, and its profile folder was gone.
 
 ## Reading
 
