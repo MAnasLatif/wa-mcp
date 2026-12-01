@@ -19,6 +19,13 @@ export const contactId = whatsAppId.describe(
   "ID of the contact, as returned by wa_list_contacts or wa_find_number",
 );
 
+/** A phone number as people write it, turned into digits with the country code. */
+export const phoneNumber = z
+  .string()
+  .regex(/^\+?[0-9][0-9 ()-]{5,23}$/, "Use digits, with the country code")
+  .transform((value) => value.replace(/\D/g, ""))
+  .describe("Phone number with country code, for example +92 300 1234567");
+
 /** A WhatsApp message ID, such as false_923001234567@c.us_3EB0C0A1B2C3D4E5F6. */
 export const messageId = z
   .string()

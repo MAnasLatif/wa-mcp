@@ -4,7 +4,9 @@ import { z } from "zod";
 import type { AccountManager, AccountProblem, SignInState } from "../accounts/account-manager.js";
 import type { Logger } from "../logging/logger.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
-import { accountId } from "./schemas.js";
+import type { SignInLinks } from "../sign-in/sign-in-links.js";
+import { formatPairingCode } from "../sign-in/sign-in-page.js";
+import { accountId, phoneNumber } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** Shorter than the 60 seconds after which some clients give up on a tool. */
@@ -33,9 +35,25 @@ const PROBLEM_HELP: Readonly<Record<AccountProblem, string>> = {
     "WhatsApp Web could not be opened. The server tries again by itself; wa_list_accounts shows when.",
 };
 
-async function signInResult(state: SignInState): Promise<CallToolResult> {
+/** A link to the sign-in page, for clients that show no images and phones that cannot scan. */
+type PageLink = () => { readonly url: string; readonly expiresAt: Date };
+
+function pageText(link: PageLink): string {
+  const { url, expiresAt } = link();
+  return (
+    `The owner can also open this sign-in page in any browser. It shows the current code and the result, and works until ${expiresAt.toISOString()} or the sign-in: ${url} ` +
+    "If the owner's only screen is the phone of the account, call wa_request_pairing_code instead."
+  );
+}
+
+async function signInResult(state: SignInState, link: PageLink): Promise<CallToolResult> {
   switch (state.kind) {
     case "code": {
+      if (state.pairingCode !== undefined) {
+        return text(
+          `Pairing code: ${formatPairingCode(state.pairingCode)}. Show it to the owner. On the phone: WhatsApp, Linked devices, Link a device, Link with phone number instead, then type the code. WhatsApp replaces it about every three minutes; call this tool again for the current one. ${pageText(link)}`,
+        );
+      }
       const image = await toBuffer(state.code, {
         type: "png",
         errorCorrectionLevel: "M",
@@ -45,13 +63,14 @@ async function signInResult(state: SignInState): Promise<CallToolResult> {
         content: [
           { type: "image", data: image.toString("base64"), mimeType: "image/png" },
           { type: "text", text: codeHelp(state.ageMs) },
+          { type: "text", text: pageText(link) },
         ],
       };
     }
     case "connected":
       return text("The account is connected. No code is needed.");
     case "pending":
-      return text("The account is still connecting. Call this tool again.");
+      return text(`The account is still connecting. Call this tool again. ${pageText(link)}`);
     case "disconnected":
       return text(
         state.problem === undefined
@@ -80,7 +99,19 @@ function text(message: string): CallToolResult {
   return { content: [{ type: "text", text: message }] };
 }
 
-export function registerAccountTools(manager: AccountManager, logger: Logger): ToolRegistration {
+export function registerAccountTools(
+  manager: AccountManager,
+  signInLinks: SignInLinks,
+  publicUrl: URL,
+  logger: Logger,
+): ToolRegistration {
+  const pageLink =
+    (account: string): PageLink =>
+    () => {
+      const { token, expiresAt } = signInLinks.linkFor(account);
+      return { url: new URL(`/sign-in/${token}`, publicUrl).href, expiresAt };
+    };
+
   return (server) => {
     server.registerTool(
       "wa_list_accounts",
@@ -165,7 +196,7 @@ export function registerAccountTools(manager: AccountManager, logger: Logger): T
       {
         title: "Get the WhatsApp sign-in code",
         description:
-          "Returns the QR code of an account that is connecting, as an image, or says that the account is already connected. May wait up to 40 seconds.",
+          "Returns the QR code of an account that is connecting, as an image, with a link to a sign-in page that shows it too, or says that the account is already connected. May wait up to 40 seconds.",
         inputSchema: z.strictObject({ account_id: accountId }),
         annotations: { readOnlyHint: true, openWorldHint: true },
       },
@@ -173,8 +204,37 @@ export function registerAccountTools(manager: AccountManager, logger: Logger): T
         runTool("wa_get_sign_in_code", logger, async () =>
           signInResult(
             await manager.waitForSignIn(account_id, SIGN_IN_WAIT_MS, context.mcpReq.signal),
+            pageLink(account_id),
           ),
         ),
+    );
+
+    server.registerTool(
+      "wa_request_pairing_code",
+      {
+        title: "Get a WhatsApp pairing code",
+        description:
+          "Returns an 8-character code that the owner types on the phone of the account, instead of scanning the QR code. Use it when the owner's only screen is that phone. The account must be waiting for sign-in: call wa_get_sign_in_code first. WhatsApp also shows a notification on the phone.",
+        inputSchema: z.strictObject({
+          account_id: accountId,
+          phone_number: phoneNumber.describe(
+            "The phone number of the WhatsApp account to link, with country code",
+          ),
+        }),
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+      },
+      (input) =>
+        runTool("wa_request_pairing_code", logger, async () => {
+          const code = await manager.requestPairingCode(input.account_id, input.phone_number);
+          return text(
+            `Pairing code: ${formatPairingCode(code)}. Show it to the owner. On the phone: WhatsApp, Linked devices, Link a device, Link with phone number instead, then type the code. WhatsApp replaces it about every three minutes; wa_get_sign_in_code returns the current one. ${pageText(pageLink(input.account_id))}`,
+          );
+        }),
     );
 
     server.registerTool(

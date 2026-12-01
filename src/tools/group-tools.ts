@@ -8,7 +8,7 @@ import { safeFileName } from "../media/media-response.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
 import { ASKS, createAsk } from "./approval-request.js";
 import { UNTRUSTED_NOTICE } from "./read-tools.js";
-import { accountId, chatId, contactId } from "./schemas.js";
+import { accountId, chatId, contactId, phoneNumber } from "./schemas.js";
 import { MAX_FILE_BYTES } from "./send-tools.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
@@ -26,12 +26,6 @@ const inviteCode = z
   .regex(/^(?:https:\/\/chat\.whatsapp\.com\/)?[A-Za-z0-9]{10,40}$/, "Use an invite code or link")
   .transform((value) => value.replace("https://chat.whatsapp.com/", ""))
   .describe("Invite code, or the whole link https://chat.whatsapp.com/<code>");
-
-const phoneNumber = z
-  .string()
-  .regex(/^\+?[0-9][0-9 ()-]{5,23}$/, "Use digits, with the country code")
-  .transform((value) => value.replace(/\D/g, ""))
-  .describe("Phone number with country code, for example +92 300 1234567");
 
 const members = z
   .array(contactId)

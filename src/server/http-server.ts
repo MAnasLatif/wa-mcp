@@ -5,6 +5,7 @@ import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import type { ApprovalHandler } from "../approvals/approval-route.js";
 import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
+import type { SignInHandler } from "../sign-in/sign-in-route.js";
 import { createAuthorizationCheck } from "./access.js";
 import { MAX_REQUEST_BYTES } from "./mcp-server.js";
 
@@ -22,6 +23,8 @@ export interface HttpServerOptions {
   readonly media?: MediaHandler;
   /** Serves approval pages at /approve/<token>. */
   readonly approvals?: ApprovalHandler;
+  /** Serves sign-in pages at /sign-in/<token>. */
+  readonly signIn?: SignInHandler;
 }
 
 function sendJson(
@@ -52,6 +55,7 @@ function pathOf(request: IncomingMessage): string {
 
 const MEDIA_PREFIX = "/media/";
 const APPROVAL_PREFIX = "/approve/";
+const SIGN_IN_PREFIX = "/sign-in/";
 
 /** Names a route for the log. A path that is not known could contain anything, such as a token. */
 function routeOf(path: string): string {
@@ -60,6 +64,9 @@ function routeOf(path: string): string {
   }
   if (path.startsWith(MEDIA_PREFIX)) {
     return "/media";
+  }
+  if (path.startsWith(SIGN_IN_PREFIX)) {
+    return "/sign-in";
   }
   return path.startsWith(APPROVAL_PREFIX) ? "/approve" : "unknown";
 }
@@ -135,6 +142,10 @@ export function createHttpServer(options: HttpServerOptions): Server {
       // A form from another site could otherwise try passwords in the owner's browser.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.approvals(path.slice(APPROVAL_PREFIX.length), request, response).catch(fail);
+      }
+    } else if (route === "/sign-in" && options.signIn !== undefined) {
+      if (hasValidHost(request, response)) {
+        options.signIn(path.slice(SIGN_IN_PREFIX.length), request, response).catch(fail);
       }
     } else if (route === "/media" && options.media !== undefined) {
       if (hasValidHost(request, response)) {

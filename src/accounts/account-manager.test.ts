@@ -38,6 +38,13 @@ class FakeSession implements WhatsAppSession {
     }
   }
 
+  pairingRequests: string[] = [];
+
+  async requestPairingCode(phoneNumber: string): Promise<string> {
+    this.pairingRequests.push(phoneNumber);
+    return "WXYZ5678";
+  }
+
   async stop(): Promise<void> {
     this.stops += 1;
     await new Promise((resolve) => setTimeout(resolve, this.stopDelayMs));
@@ -161,6 +168,36 @@ describe("AccountManager", () => {
       expect(statusOf(id)?.status).toBe("signing_in");
       session().events.onReady();
       expect(statusOf(id)?.status).toBe("connected");
+    });
+
+    it("gives a pairing code only while the account waits for sign-in", async () => {
+      const { id } = manager.add("Personal");
+
+      await expect(manager.requestPairingCode(id, "923001234567")).rejects.toThrow(
+        "only while the account waits",
+      );
+      await manager.connect(id);
+      session().events.onQrCode("code-1");
+
+      expect(await manager.requestPairingCode(id, "923001234567")).toBe("WXYZ5678");
+      expect(session().pairingRequests).toEqual(["923001234567"]);
+      expect(await manager.waitForSignIn(id, 0)).toMatchObject({
+        kind: "code",
+        code: "code-1",
+        pairingCode: "WXYZ5678",
+      });
+
+      session().events.onPairingCode("NEWC0DE1");
+      session().events.onQrCode("code-2");
+      expect(await manager.waitForSignIn(id, 0)).toMatchObject({ pairingCode: "NEWC0DE1" });
+
+      session().events.onSigningIn();
+      session().events.onPairingCode("LATE1234");
+      session().events.onReady();
+      expect(await manager.waitForSignIn(id, 0)).toEqual({ kind: "connected" });
+      await expect(manager.requestPairingCode(id, "923001234567")).rejects.toThrow(
+        "No code is needed",
+      );
     });
 
     it("logs each code by its number, and each status once", async () => {
