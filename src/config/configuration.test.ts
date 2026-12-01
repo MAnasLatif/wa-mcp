@@ -9,7 +9,6 @@ function validVariables(): NodeJS.ProcessEnv {
     PORT: "8080",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: ACCESS_TOKEN,
-    DATA_DIRECTORY: "/data",
   };
 }
 
@@ -34,7 +33,6 @@ describe("loadConfiguration", () => {
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
-      dataDirectory: "/data",
     });
   });
 
@@ -43,13 +41,6 @@ describe("loadConfiguration", () => {
     delete variables["PORT"];
 
     expect(loadConfiguration(variables).port).toBe(3000);
-  });
-
-  it("uses a folder in the working directory when DATA_DIRECTORY is not set", () => {
-    const variables = validVariables();
-    delete variables["DATA_DIRECTORY"];
-
-    expect(loadConfiguration(variables).dataDirectory).toBe(`${process.cwd()}/.wwebjs_auth`);
   });
 
   it("ignores variables that it no longer reads", () => {
@@ -63,6 +54,7 @@ describe("loadConfiguration", () => {
       CHROME_LOW_MEMORY: "yes",
       CHROME_PATH: "relative/path",
       CHROME_SANDBOX: "maybe",
+      DATA_DIRECTORY: "relative/path",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
@@ -71,6 +63,7 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeLowMemory");
     expect(loadConfiguration(variables)).not.toHaveProperty("chromePath");
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeSandbox");
+    expect(loadConfiguration(variables)).not.toHaveProperty("dataDirectory");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 

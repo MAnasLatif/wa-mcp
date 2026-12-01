@@ -22,7 +22,7 @@ export class VolumeInUseError extends Error {
 
   constructor() {
     super(
-      "Another server uses DATA_DIRECTORY. Stop it, or give this server its own volume, because two servers would damage the sessions.",
+      "Another server uses this data volume. Stop it, or give this server its own volume, because two servers would damage the sessions.",
     );
   }
 }

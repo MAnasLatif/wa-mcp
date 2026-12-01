@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  BROWSER_PATHS,
+  BROWSER_PATH,
   BrowserNotFoundError,
   canUseSandbox,
   detectBrowser,
@@ -30,25 +30,26 @@ describe("browser", () => {
   }
 
   describe("findBrowserPath", () => {
-    it("tries the browser of the Docker image first", () => {
-      expect(BROWSER_PATHS[0]).toBe("/usr/local/bin/chromium-background");
+    it("uses only the browser of the Docker image", () => {
+      expect(BROWSER_PATH).toBe("/usr/local/bin/chromium-background");
     });
 
-    it("returns the first executable file, and skips what cannot run", async () => {
+    it("returns the browser when it is an executable file", async () => {
+      const browser = await fakeBrowser("chrome", "exit 0");
+
+      expect(findBrowserPath(browser)).toBe(browser);
+    });
+
+    it("says to use Docker Compose when the server runs outside its image", async () => {
       const notExecutable = join(directory, "not-executable");
       await writeFile(notExecutable, "");
       const folder = join(directory, "folder");
       await mkdir(folder);
-      const browser = await fakeBrowser("chrome", "exit 0");
 
-      expect(findBrowserPath([join(directory, "missing"), notExecutable, folder, browser])).toBe(
-        browser,
-      );
-    });
-
-    it("explains what to install when there is no browser", () => {
-      expect(() => findBrowserPath([join(directory, "missing")])).toThrow(BrowserNotFoundError);
-      expect(new BrowserNotFoundError().message).toContain("Docker image");
+      for (const path of [join(directory, "missing"), notExecutable, folder]) {
+        expect(() => findBrowserPath(path)).toThrow(BrowserNotFoundError);
+      }
+      expect(new BrowserNotFoundError().message).toContain("docker compose up");
     });
   });
 
@@ -90,6 +91,6 @@ describe("browser", () => {
   it("detectBrowser returns the path and whether the sandbox works", async () => {
     const browser = await fakeBrowser("chrome", "exit 1");
 
-    expect(await detectBrowser([browser])).toEqual({ path: browser, sandbox: false });
+    expect(await detectBrowser(browser)).toEqual({ path: browser, sandbox: false });
   });
 });

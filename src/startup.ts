@@ -5,7 +5,7 @@ import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
-import { FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
+import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
@@ -32,6 +32,8 @@ export interface StartOptions {
   readonly createSession?: SessionFactory;
   /** Replaces the browser that the server finds, so that tests need none. */
   readonly browser?: Browser;
+  /** Replaces the volume of the Docker image, so that tests can use a temporary folder. */
+  readonly dataDirectory?: string;
   /** Replaces how often the lock of the data volume is renewed, and when it expires. */
   readonly lockTimings?: LockTimings;
 }
@@ -55,7 +57,7 @@ async function prepareBrowser(logger: Logger, browser?: Browser): Promise<Browse
  *
  * @throws {ConfigurationError} when a variable is missing or invalid
  * @throws {VolumeInUseError} when another server uses the data volume
- * @throws {BrowserNotFoundError} when no browser is installed
+ * @throws {BrowserNotFoundError} when the server runs outside its Docker image
  */
 export async function start(
   variables: NodeJS.ProcessEnv,
@@ -63,30 +65,27 @@ export async function start(
   options: StartOptions = {},
 ): Promise<RunningServer> {
   const configuration = loadConfiguration(variables);
+  const dataDirectory = options.dataDirectory ?? DATA_DIRECTORY;
   const createSession =
     options.createSession ??
     createWebSessionFactory({
       ...(await prepareBrowser(logger, options.browser)),
-      dataDirectory: configuration.dataDirectory,
+      dataDirectory: dataDirectory,
     });
-  await prepareDataDirectory(configuration.dataDirectory);
+  await prepareDataDirectory(dataDirectory);
   let signalLost = (): void => undefined;
   const volumeLost = new Promise<void>((resolve) => {
     signalLost = resolve;
   });
   const lock = await acquireVolumeLock(
-    configuration.dataDirectory,
+    dataDirectory,
     () => {
       logger.error("storage.lock_lost");
       signalLost();
     },
     options.lockTimings,
   );
-  const accounts = new AccountManager(
-    createSession,
-    new FileAccountStore(configuration.dataDirectory),
-    logger,
-  );
+  const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger);
   const handler = createMcpRequestHandler([registerAccountTools(accounts, logger)], logger);
   const server = createHttpServer({
     publicUrl: configuration.publicUrl,

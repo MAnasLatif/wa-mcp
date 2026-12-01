@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { z } from "zod";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -51,10 +50,6 @@ const environmentSchema = z.object({
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
-  DATA_DIRECTORY: z
-    .string()
-    .default(".wwebjs_auth")
-    .transform((path) => resolve(path)),
 });
 
 type ParsedEnvironment = z.output<typeof environmentSchema>;
@@ -67,8 +62,6 @@ export interface Configuration {
   readonly port: number;
   readonly publicUrl: URL;
   readonly accessToken: string;
-  /** The mounted volume that holds the accounts and their sessions. */
-  readonly dataDirectory: string;
 }
 
 /** Lists what is wrong by variable name only, so that it is safe to print and log. */
@@ -122,6 +115,5 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
-    dataDirectory: parsed.DATA_DIRECTORY,
   };
 }
