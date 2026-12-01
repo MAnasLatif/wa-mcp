@@ -32,6 +32,10 @@ export interface Webhook {
   /** Every chat of the account, or only the chosen ones. */
   readonly allChats: boolean;
   readonly chats: ReadonlyArray<{ readonly id: string; readonly name: string | null }>;
+  /** The names of the headers that every delivery carries. Their values stay with the sender. */
+  readonly headerNames: readonly string[];
+  /** Whether deliveries are signed with a secret that the owner gave. */
+  readonly signed: boolean;
   readonly enabled: boolean;
   readonly disabledReason: DisabledReason | null;
   /** Failed deliveries since the last successful one. */
@@ -40,13 +44,38 @@ export interface Webhook {
   readonly updatedAt: string;
 }
 
+export type ChatChoice = { readonly id: string; readonly name: string | null };
+
+/** A header that every delivery of a webhook carries, such as the receiver's own token. */
+export type WebhookHeader = readonly [name: string, value: string];
+
 /** What the owner sets on the setup page. */
 export interface WebhookSettings {
   readonly accountId: string;
   readonly name: string;
   readonly url: string;
   readonly allChats: boolean;
-  readonly chats: ReadonlyArray<{ readonly id: string; readonly name: string | null }>;
+  readonly chats: readonly ChatChoice[];
+  readonly headers: readonly WebhookHeader[];
+  /** The owner's own secret for signing, or null for unsigned deliveries. */
+  readonly secret: string | null;
+}
+
+/** A change on the setup page. A missing field stays as it is. */
+export interface WebhookChange {
+  readonly name: string;
+  readonly url: string;
+  readonly allChats?: boolean;
+  readonly chats?: readonly ChatChoice[];
+  readonly headers?: readonly WebhookHeader[];
+  /** A new secret, or null to stop signing. */
+  readonly secret?: string | null;
+}
+
+/** What only the sender reads: the header values and the secret. */
+export interface WebhookCredentials {
+  readonly headers: readonly WebhookHeader[];
+  readonly secret: string | null;
 }
 
 export type DeliveryState = "pending" | "delivered" | "failed" | "canceled";
@@ -93,7 +122,8 @@ const MIGRATIONS: readonly string[] = [
      account_id TEXT NOT NULL,
      name TEXT NOT NULL,
      url TEXT NOT NULL,
-     secret TEXT NOT NULL,
+     secret TEXT,
+     headers TEXT NOT NULL DEFAULT '[]',
      all_chats INTEGER NOT NULL CHECK (all_chats IN (0, 1)),
      disabled_reason TEXT CHECK (disabled_reason IN ('paused', 'failing')),
      failed_deliveries INTEGER NOT NULL DEFAULT 0,
@@ -136,6 +166,8 @@ interface WebhookRow {
   readonly account_id: string;
   readonly name: string;
   readonly url: string;
+  readonly secret: string | null;
+  readonly headers: string;
   readonly all_chats: number;
   readonly disabled_reason: DisabledReason | null;
   readonly failed_deliveries: number;
@@ -158,9 +190,15 @@ interface DeliveryRow {
 
 const iso = (time: number): string => new Date(time).toISOString();
 
-/** A secret in the format of Standard Webhooks: whsec_ and 32 random bytes in base64. */
-export function newSecret(): string {
-  return `whsec_${randomBytes(32).toString("base64")}`;
+/** Reads the stored headers, which only this store writes. */
+function parseHeaders(text: string): WebhookHeader[] {
+  const parsed: unknown = JSON.parse(text);
+  return Array.isArray(parsed)
+    ? parsed.filter(
+        (entry): entry is [string, string] =>
+          Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string",
+      )
+    : [];
 }
 
 /** Applies the missing versions of the schema, each in one transaction. */
@@ -247,63 +285,106 @@ export class WebhookStore {
     this.#database.close();
   }
 
-  /** Creates a webhook with a new secret, which is returned only here. */
-  create(settings: WebhookSettings): { readonly webhook: Webhook; readonly secret: string } {
+  /** Creates a webhook. Its chats may be empty, and chosen later. */
+  create(settings: WebhookSettings): Webhook {
     const id = `whk_${randomBytes(8).toString("hex")}`;
-    const secret = newSecret();
     const now = this.#now();
     this.#transaction(() => {
       this.#run(
-        `INSERT INTO webhooks (id, account_id, name, url, secret, all_chats, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO webhooks (id, account_id, name, url, secret, headers, all_chats, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         settings.accountId,
         settings.name,
         settings.url,
-        secret,
+        settings.secret,
+        JSON.stringify(settings.headers),
         settings.allChats ? 1 : 0,
         now,
         now,
       );
-      this.#setChats(id, settings.allChats ? [] : settings.chats);
+      // Chosen chats are kept with all chats, so that switching back keeps them.
+      this.#setChats(id, settings.chats);
     });
-    return { webhook: this.#require(id), secret };
+    return this.#require(id);
   }
 
   /**
-   * Changes the name, endpoint and chats. With `renewSecret`, a new secret replaces the old one
-   * and is returned. Waiting deliveries are canceled when the endpoint changes, because they
-   * were meant for the old one.
+   * Changes a webhook on the setup page. Waiting deliveries are canceled when the endpoint, its
+   * headers or the secret change, because they were meant for the old ones.
    */
-  update(
-    id: string,
-    settings: Omit<WebhookSettings, "accountId">,
-    renewSecret: boolean,
-  ): { readonly webhook: Webhook; readonly secret?: string } | undefined {
+  update(id: string, change: WebhookChange): Webhook | undefined {
     const before = this.get(id);
     if (before === undefined) {
       return undefined;
     }
-    const secret = renewSecret ? newSecret() : undefined;
     this.#transaction(() => {
       this.#run(
-        "UPDATE webhooks SET name = ?, url = ?, all_chats = ?, updated_at = ? WHERE id = ?",
-        settings.name,
-        settings.url,
-        settings.allChats ? 1 : 0,
+        "UPDATE webhooks SET name = ?, url = ?, updated_at = ? WHERE id = ?",
+        change.name,
+        change.url,
         this.#now(),
         id,
       );
-      if (secret !== undefined) {
-        this.#run("UPDATE webhooks SET secret = ? WHERE id = ?", secret, id);
+      if (change.headers !== undefined) {
+        this.#run(
+          "UPDATE webhooks SET headers = ? WHERE id = ?",
+          JSON.stringify(change.headers),
+          id,
+        );
       }
-      if (before.url !== settings.url) {
+      if (change.secret !== undefined) {
+        this.#run("UPDATE webhooks SET secret = ? WHERE id = ?", change.secret, id);
+      }
+      if (
+        before.url !== change.url ||
+        change.headers !== undefined ||
+        change.secret !== undefined
+      ) {
         this.#cancelPending(id);
       }
-      this.#setChats(id, settings.allChats ? [] : settings.chats);
+      if (change.allChats !== undefined) {
+        this.#run("UPDATE webhooks SET all_chats = ? WHERE id = ?", change.allChats ? 1 : 0, id);
+      }
+      if (change.chats !== undefined) {
+        this.#setChats(id, change.chats);
+      }
     });
-    const webhook = this.#require(id);
-    return secret === undefined ? { webhook } : { webhook, secret };
+    return this.#require(id);
+  }
+
+  /**
+   * Changes which chats a webhook watches: all of them, or chats added and removed. Clients may
+   * do this, because the endpoint stays the one that the owner chose.
+   */
+  changeChats(
+    id: string,
+    change: {
+      readonly allChats?: boolean;
+      readonly add?: readonly ChatChoice[];
+      readonly remove?: readonly string[];
+    },
+  ): Webhook | undefined {
+    if (this.get(id) === undefined) {
+      return undefined;
+    }
+    this.#transaction(() => {
+      if (change.allChats !== undefined) {
+        this.#run("UPDATE webhooks SET all_chats = ? WHERE id = ?", change.allChats ? 1 : 0, id);
+      }
+      const insert = this.#database.prepare(
+        `INSERT INTO webhook_chats (webhook_id, chat_id, name) VALUES (?, ?, ?)
+         ON CONFLICT (webhook_id, chat_id) DO UPDATE SET name = coalesce(excluded.name, name)`,
+      );
+      for (const chat of change.add ?? []) {
+        insert.run(id, chat.id, chat.name);
+      }
+      for (const chatId of change.remove ?? []) {
+        this.#run("DELETE FROM webhook_chats WHERE webhook_id = ? AND chat_id = ?", id, chatId);
+      }
+      this.#run("UPDATE webhooks SET updated_at = ? WHERE id = ?", this.#now(), id);
+    });
+    return this.#require(id);
   }
 
   /** Deletes a webhook with its chats and deliveries. */
@@ -323,12 +404,14 @@ export class WebhookStore {
     return row === undefined ? undefined : this.#toWebhook(row);
   }
 
-  /** The secret that signs the deliveries of a webhook. Only the sender reads it. */
-  secretOf(id: string): string | undefined {
-    const row = this.#database.prepare("SELECT secret FROM webhooks WHERE id = ?").get(id) as
-      | { secret: string }
-      | undefined;
-    return row?.secret;
+  /** The header values and the secret of a webhook. Only the sender reads them. */
+  credentialsOf(id: string): WebhookCredentials | undefined {
+    const row = this.#database
+      .prepare("SELECT secret, headers FROM webhooks WHERE id = ?")
+      .get(id) as { secret: string | null; headers: string } | undefined;
+    return row === undefined
+      ? undefined
+      : { secret: row.secret, headers: parseHeaders(row.headers) };
   }
 
   /** All webhooks, or those of one account, oldest first. */
@@ -609,6 +692,8 @@ export class WebhookStore {
       url: row.url,
       allChats: row.all_chats === 1,
       chats: chats.map((chat) => ({ id: chat.chat_id, name: chat.name })),
+      headerNames: parseHeaders(row.headers).map(([name]) => name),
+      signed: row.secret !== null,
       enabled: row.disabled_reason === null,
       disabledReason: row.disabled_reason,
       failedDeliveries: row.failed_deliveries,

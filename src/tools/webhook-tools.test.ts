@@ -168,13 +168,7 @@ describe("webhook tools and setup page", () => {
     return String(result.data["url"]);
   }
 
-  function secretOf(html: string): string {
-    const found = /<code>(whsec_[A-Za-z0-9+/=]+)<\/code>/.exec(html)?.[1];
-    if (found === undefined) {
-      throw new Error("The page shows no secret.");
-    }
-    return found;
-  }
+  const OWN_SECRET = "my own signing secret";
 
   function receive(chatId: string, body = "Hello"): void {
     events.at(-1)?.onMessage({
@@ -204,13 +198,18 @@ describe("webhook tools and setup page", () => {
         ["chats", "selected"],
         ["chat", "923001234567@c.us"],
         ["other_chats", "555@lid\n"],
+        ["headers", "Authorization: Bearer receiver-token"],
+        ["secret", OWN_SECRET],
         ["password", PASSWORD],
         ["action", "save"],
       ]),
     });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Webhook added");
-    const secret = secretOf(saved.body);
+    expect(saved.body).toContain("Authorization");
+    expect(saved.body).not.toContain("receiver-token");
+    expect(saved.body).not.toContain(OWN_SECRET);
+    const secret = OWN_SECRET;
     expect((await page(url, serverPort)).status).toBe(404);
 
     receive("923001234567@c.us");
@@ -222,6 +221,7 @@ describe("webhook tools and setup page", () => {
       sign(secret, deliveryId, Number(delivery.headers["webhook-timestamp"]), delivery.body),
     );
     expect(JSON.parse(delivery.body).data.message.body).toBe("Hello");
+    expect(delivery.headers["authorization"]).toBe("Bearer receiver-token");
 
     const listed = await call("wa_list_webhooks");
     expect(listed.data).toMatchObject({
@@ -236,11 +236,14 @@ describe("webhook tools and setup page", () => {
             { id: "923001234567@c.us", name: "Ali <b>" },
             { id: "555@lid", name: null },
           ],
+          header_names: ["Authorization"],
+          signed: true,
           enabled: true,
         },
       ],
     });
     expect(listed.text).not.toContain(secret);
+    expect(listed.text).not.toContain("receiver-token");
     expect(listed.text).not.toContain("/hook");
     const webhookId = String((listed.data["webhooks"] as Array<{ id: string }>)[0]?.id);
 
@@ -270,11 +273,12 @@ describe("webhook tools and setup page", () => {
     );
     expect(deliveries).toHaveLength(2);
     expect(logs).not.toContain(secret);
+    expect(logs).not.toContain("receiver-token");
     expect(logs).not.toContain(endpoint);
     expect(logs).not.toContain("Hello");
   });
 
-  it("changes a webhook on its own link, renews the secret, and deletes it there", async () => {
+  it("changes a webhook on its own link, keeps or removes its credentials, and deletes it there", async () => {
     const { id, serverPort } = await boot();
     const created = await page(await setupLink(id), serverPort, {
       origin: "http://localhost",
@@ -282,10 +286,11 @@ describe("webhook tools and setup page", () => {
         ["name", "Orders"],
         ["url", endpoint],
         ["chats", "all"],
+        ["headers", "X-Api-Key: one"],
+        ["secret", OWN_SECRET],
         ["password", PASSWORD],
       ]),
     });
-    const firstSecret = secretOf(created.body);
     const webhookId = String(/whk_[0-9a-f]{16}/.exec(created.body)?.[0]);
 
     const editUrl = await setupLink(id, webhookId);
@@ -293,8 +298,11 @@ describe("webhook tools and setup page", () => {
     expect(shown.body).toContain("Change a webhook");
     expect(shown.body).toContain(`value="${endpoint}"`);
     expect(shown.body).toContain('value="all" checked');
+    expect(shown.body).toContain("X-Api-Key");
+    expect(shown.body).not.toContain("one</");
+    expect(shown.body).not.toContain(OWN_SECRET);
 
-    const unchanged = await page(editUrl, serverPort, {
+    const kept = await page(editUrl, serverPort, {
       origin: "http://localhost",
       body: form([
         ["name", "Sales"],
@@ -303,20 +311,25 @@ describe("webhook tools and setup page", () => {
         ["password", PASSWORD],
       ]),
     });
-    expect(unchanged.body).toContain("Webhook changed");
-    expect(unchanged.body).not.toContain("whsec_");
+    expect(kept.body).toContain("Webhook changed");
+    expect((await call("wa_list_webhooks")).data).toMatchObject({
+      webhooks: [{ name: "Sales", header_names: ["X-Api-Key"], signed: true }],
+    });
 
-    const renewed = await page(await setupLink(id, webhookId), serverPort, {
+    await page(await setupLink(id, webhookId), serverPort, {
       origin: "http://localhost",
       body: form([
         ["name", "Sales"],
         ["url", endpoint],
         ["chats", "all"],
-        ["renew_secret", "yes"],
+        ["remove_headers", "yes"],
+        ["remove_secret", "yes"],
         ["password", PASSWORD],
       ]),
     });
-    expect(secretOf(renewed.body)).not.toBe(firstSecret);
+    expect((await call("wa_list_webhooks")).data).toMatchObject({
+      webhooks: [{ header_names: [], signed: false }],
+    });
 
     const removed = await page(await setupLink(id, webhookId), serverPort, {
       origin: "http://localhost",
@@ -327,6 +340,51 @@ describe("webhook tools and setup page", () => {
     });
     expect(removed.body).toContain("Webhook deleted");
     expect((await call("wa_list_webhooks")).data["count"]).toBe(0);
+  });
+
+  it("creates a webhook with only a name and an address, and chooses its chats in the chat", async () => {
+    const { id, serverPort } = await boot();
+    const created = await page(await setupLink(id), serverPort, {
+      origin: "http://localhost",
+      body: form([
+        ["name", "Orders"],
+        ["url", endpoint],
+        ["password", PASSWORD],
+      ]),
+    });
+    expect(created.body).toContain("None yet");
+    const webhookId = String(/whk_[0-9a-f]{16}/.exec(created.body)?.[0]);
+    receive("923001234567@c.us", "Before");
+
+    const added = await call("wa_set_webhook_chats", {
+      webhook_id: webhookId,
+      add: ["923001234567@c.us", "1203630@g.us"],
+    });
+    expect(added.data).toMatchObject({
+      chats: [
+        { id: "923001234567@c.us", name: "Ali <b>" },
+        { id: "1203630@g.us", name: "Family" },
+      ],
+    });
+    receive("1203630@g.us", "In the group");
+    await vi.waitFor(() => expect(deliveries).toHaveLength(1));
+    expect(JSON.parse(deliveries[0]?.body ?? "{}").data.message.body).toBe("In the group");
+    expect(deliveries[0]?.headers["webhook-signature"]).toBeUndefined();
+
+    const removed = await call("wa_set_webhook_chats", {
+      webhook_id: webhookId,
+      remove: ["1203630@g.us"],
+    });
+    expect(removed.data["chats"]).toHaveLength(1);
+    const all = await call("wa_set_webhook_chats", { webhook_id: webhookId, all_chats: true });
+    expect(all.data["all_chats"]).toBe(true);
+    expect((await call("wa_set_webhook_chats", { webhook_id: webhookId })).text).toContain(
+      "Name chats to add or remove",
+    );
+    expect(
+      (await call("wa_set_webhook_chats", { webhook_id: webhookId, add: ["status@broadcast"] }))
+        .isError,
+    ).toBe(true);
   });
 
   it("saves nothing without the right password, and locks the link after five wrong ones", async () => {
@@ -374,7 +432,8 @@ describe("webhook tools and setup page", () => {
   it.each([
     [[["url", "ftp://example.com"]], "must start with https://"],
     [[["name", " "]], "1 to 60 characters"],
-    [[["chats", "selected"]], "Choose at least one chat"],
+    [[["headers", "Content-Type: text/plain"]], "sets the header Content-Type"],
+    [[["secret", "short"]], "16 to 256 characters"],
     [[["other_chats", "not a chat"]], "is not a chat ID"],
   ] as const)("shows a problem with the form and keeps the input: %j", async (change, problem) => {
     const { id, serverPort } = await boot();
@@ -431,7 +490,7 @@ describe("webhook tools and setup page", () => {
         })
       ).text,
     ).toContain("no webhook with this ID");
-    for (const name of ["wa_test_webhook", "wa_list_webhook_deliveries"]) {
+    for (const name of ["wa_test_webhook", "wa_list_webhook_deliveries", "wa_set_webhook_chats"]) {
       expect((await call(name, { webhook_id: "whk_0000000000000000" })).isError).toBe(true);
     }
     expect((await page("http://localhost/webhooks/unknown", serverPort)).status).toBe(404);

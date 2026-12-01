@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ReceivedMessage } from "../accounts/session.js";
 import type { Logger } from "../logging/logger.js";
 import { EndpointError, postJson } from "./endpoint.js";
-import { signedHeaders } from "./signature.js";
+import { deliveryHeaders } from "./signature.js";
 import type { DueDelivery, Webhook, WebhookStore } from "./webhook-store.js";
 
 /** The event of a new message from someone else. */
@@ -283,15 +283,18 @@ export class WebhookDispatcher {
     body: string,
     signal?: AbortSignal,
   ): Promise<Omit<TestResult, "durationMs">> {
-    const secret = this.#store.secretOf(webhook.id);
-    if (secret === undefined) {
+    const credentials = this.#store.credentialsOf(webhook.id);
+    if (credentials === undefined) {
       return { ok: false, status: null, error: "deleted" };
     }
     try {
       const status = await postJson({
         url: new URL(webhook.url),
         body,
-        headers: signedHeaders(secret, id, Math.floor(this.#now() / 1000), body),
+        headers: {
+          ...Object.fromEntries(credentials.headers),
+          ...deliveryHeaders(credentials.secret, id, Math.floor(this.#now() / 1000), body),
+        },
         allowLocal: this.#allowLocal,
         ...(this.#timeoutMs === undefined ? {} : { timeoutMs: this.#timeoutMs }),
         ...(signal === undefined ? {} : { signal }),

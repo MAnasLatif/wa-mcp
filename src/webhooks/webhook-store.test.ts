@@ -20,6 +20,8 @@ const SETTINGS = {
     { id: "923001234567@c.us", name: "Ali" },
     { id: "1203630@g.us", name: null },
   ],
+  headers: [["Authorization", "Bearer receiver-token"]] as const,
+  secret: "my own signing secret",
 };
 
 describe("WebhookStore", () => {
@@ -40,30 +42,57 @@ describe("WebhookStore", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  it("creates a webhook with its chats and a secret that only the sender reads", async () => {
-    const { webhook, secret } = store.create(SETTINGS);
+  it("creates a webhook whose header values and secret only the sender reads", async () => {
+    const webhook = store.create(SETTINGS);
 
     expect(webhook).toMatchObject({
       accountId: SETTINGS.accountId,
       name: "Orders",
       allChats: false,
       chats: SETTINGS.chats,
+      headerNames: ["Authorization"],
+      signed: true,
       enabled: true,
       disabledReason: null,
       failedDeliveries: 0,
       createdAt: "2026-12-01T10:00:00.000Z",
     });
     expect(webhook.id).toMatch(/^whk_[0-9a-f]{16}$/);
-    expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
-    expect(JSON.stringify(webhook)).not.toContain(secret);
-    expect(store.secretOf(webhook.id)).toBe(secret);
+    expect(JSON.stringify(webhook)).not.toContain("receiver-token");
+    expect(JSON.stringify(webhook)).not.toContain(SETTINGS.secret);
+    expect(store.credentialsOf(webhook.id)).toEqual({
+      headers: [["Authorization", "Bearer receiver-token"]],
+      secret: SETTINGS.secret,
+    });
+    expect(store.credentialsOf("whk_0000000000000000")).toBeUndefined();
     for (const suffix of ["", "-wal", "-shm"]) {
       expect((await stat(join(directory, DATABASE_FILE + suffix))).mode & 0o777).toBe(0o600);
     }
   });
 
+  it("creates a webhook without chats, headers or secret, and chooses its chats later", () => {
+    const webhook = store.create({ ...SETTINGS, chats: [], headers: [], secret: null });
+    expect(webhook).toMatchObject({ chats: [], headerNames: [], signed: false });
+
+    const added = store.changeChats(webhook.id, {
+      add: [
+        { id: "1@c.us", name: "Ali" },
+        { id: "2@c.us", name: null },
+      ],
+    });
+    expect(added?.chats).toEqual([
+      { id: "1@c.us", name: "Ali" },
+      { id: "2@c.us", name: null },
+    ]);
+    // Adding again keeps a known name, and removing leaves the others.
+    store.changeChats(webhook.id, { add: [{ id: "1@c.us", name: null }], remove: ["2@c.us"] });
+    expect(store.get(webhook.id)?.chats).toEqual([{ id: "1@c.us", name: "Ali" }]);
+    expect(store.changeChats(webhook.id, { allChats: true })?.allChats).toBe(true);
+    expect(store.changeChats("whk_0000000000000000", { allChats: true })).toBeUndefined();
+  });
+
   it("keeps webhooks and waiting deliveries after it is opened again", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     const delivery = store.enqueue(webhook.id, "message.received", "{}");
     store.close();
 
@@ -74,8 +103,8 @@ describe("WebhookStore", () => {
   });
 
   it("lists all webhooks or those of one account, and only the enabled ones for messages", () => {
-    const first = store.create(SETTINGS).webhook;
-    const other = store.create({ ...SETTINGS, accountId: "acc_ffffffffffffffff" }).webhook;
+    const first = store.create(SETTINGS);
+    const other = store.create({ ...SETTINGS, accountId: "acc_ffffffffffffffff" });
     store.setEnabled(first.id, false);
 
     expect(store.list().map(({ id }) => id)).toEqual([first.id, other.id]);
@@ -84,31 +113,35 @@ describe("WebhookStore", () => {
     expect(store.enabledFor("acc_ffffffffffffffff").map(({ id }) => id)).toEqual([other.id]);
   });
 
-  it("changes the settings, renews the secret only when asked, and cancels deliveries for an old endpoint", () => {
-    const { webhook, secret } = store.create(SETTINGS);
+  it("changes the settings, keeps what is not named, and cancels deliveries for old credentials", () => {
+    const webhook = store.create(SETTINGS);
     const waiting = store.enqueue(webhook.id, "message.received", "{}");
 
-    const same = store.update(
-      webhook.id,
-      { name: "Sales", url: SETTINGS.url, allChats: true, chats: [] },
-      false,
-    );
-    expect(same?.secret).toBeUndefined();
-    expect(same?.webhook).toMatchObject({ name: "Sales", allChats: true, chats: [] });
-    expect(store.secretOf(webhook.id)).toBe(secret);
+    const renamed = store.update(webhook.id, { name: "Sales", url: SETTINGS.url, allChats: true });
+    expect(renamed).toMatchObject({ name: "Sales", allChats: true, chats: SETTINGS.chats });
+    expect(store.credentialsOf(webhook.id)?.secret).toBe(SETTINGS.secret);
     expect(store.pendingCount(webhook.id)).toBe(1);
 
-    const moved = store.update(webhook.id, { ...SETTINGS, url: "https://example.org/new" }, true);
-    expect(moved?.secret).toMatch(/^whsec_/);
-    expect(store.secretOf(webhook.id)).toBe(moved?.secret);
+    const changed = store.update(webhook.id, {
+      name: "Sales",
+      url: SETTINGS.url,
+      headers: [],
+      secret: null,
+      chats: [],
+    });
+    expect(changed).toMatchObject({ headerNames: [], signed: false, chats: [] });
     expect(store.deliveries(webhook.id, 10)).toMatchObject([{ id: waiting, state: "canceled" }]);
-    expect(store.update("whk_0000000000000000", SETTINGS, false)).toBeUndefined();
+
+    store.enqueue(webhook.id, "message.received", "{}");
+    store.update(webhook.id, { name: "Sales", url: "https://example.org/new" });
+    expect(store.pendingCount(webhook.id)).toBe(0);
+    expect(store.update("whk_0000000000000000", { name: "x", url: SETTINGS.url })).toBeUndefined();
   });
 
   it("deletes a webhook with its chats and deliveries, also for a removed account", () => {
-    const first = store.create(SETTINGS).webhook;
+    const first = store.create(SETTINGS);
     store.enqueue(first.id, "message.received", "{}");
-    const second = store.create(SETTINGS).webhook;
+    const second = store.create(SETTINGS);
 
     expect(store.delete(first.id)).toBe(true);
     expect(store.delete(first.id)).toBe(false);
@@ -119,7 +152,7 @@ describe("WebhookStore", () => {
   });
 
   it("pauses a webhook, which cancels its waiting deliveries, and resumes it without old failures", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     store.enqueue(webhook.id, "message.received", "{}");
 
     expect(store.setEnabled(webhook.id, false)).toMatchObject({
@@ -136,8 +169,8 @@ describe("WebhookStore", () => {
   });
 
   it("hands out only the oldest waiting delivery of each webhook, leaving out busy ones", () => {
-    const first = store.create(SETTINGS).webhook;
-    const second = store.create(SETTINGS).webhook;
+    const first = store.create(SETTINGS);
+    const second = store.create(SETTINGS);
     const one = store.enqueue(first.id, "message.received", '{"n":1}') ?? "";
     now += 1;
     const two = store.enqueue(first.id, "message.received", '{"n":2}');
@@ -161,7 +194,7 @@ describe("WebhookStore", () => {
   });
 
   it("waits for a retry, and drops the content of a finished delivery", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     const id = store.enqueue(webhook.id, "message.received", "{}") ?? "";
 
     store.recordRetry(id, 500, "status", now + 5_000);
@@ -191,7 +224,7 @@ describe("WebhookStore", () => {
   });
 
   it("turns a webhook off after too many failed deliveries in a row, and a success resets the count", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     const fail = () =>
       store.recordFailure(
         store.enqueue(webhook.id, "message.received", "{}") ?? "",
@@ -217,7 +250,7 @@ describe("WebhookStore", () => {
   });
 
   it("refuses new events when too many wait", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     for (let index = 0; index < MAX_PENDING_PER_WEBHOOK; index += 1) {
       store.enqueue(webhook.id, "message.received", "{}");
     }
@@ -226,7 +259,7 @@ describe("WebhookStore", () => {
   });
 
   it("drops old finished deliveries and keeps a bounded number for each webhook", () => {
-    const { webhook } = store.create(SETTINGS);
+    const webhook = store.create(SETTINGS);
     const old = store.enqueue(webhook.id, "message.received", "{}") ?? "";
     store.recordSuccess(old, 200);
     now += KEEP_FINISHED_MS + 1;

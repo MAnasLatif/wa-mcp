@@ -170,6 +170,7 @@ describe("account tools", () => {
       ["wa_get_webhook_setup_link", true, false],
       ["wa_list_webhooks", true, false],
       ["wa_list_webhook_deliveries", true, false],
+      ["wa_set_webhook_chats", false, false],
       ["wa_test_webhook", false, false],
       ["wa_set_webhook_enabled", false, false],
       ["wa_delete_webhook", false, true],
@@ -189,6 +190,7 @@ describe("account tools", () => {
       // Webhook tools need the manage permission, which covers every account.
       "wa_list_webhooks",
       "wa_list_webhook_deliveries",
+      "wa_set_webhook_chats",
       "wa_test_webhook",
       "wa_set_webhook_enabled",
       "wa_delete_webhook",

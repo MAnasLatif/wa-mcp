@@ -87,14 +87,22 @@ describe("WebhookDispatcher", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  function webhook(settings: { allChats?: boolean; chats?: string[] } = {}) {
-    return store.create({
+  const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+
+  function webhook(
+    settings: { allChats?: boolean; chats?: string[]; secret?: string | null } = {},
+  ) {
+    const secret = settings.secret === undefined ? SECRET : settings.secret;
+    const created = store.create({
       accountId: ACCOUNT,
       name: "Orders",
       url,
       allChats: settings.allChats ?? false,
       chats: (settings.chats ?? ["923001234567@c.us"]).map((id) => ({ id, name: null })),
+      headers: [["Authorization", "Bearer receiver-token"]],
+      secret,
     });
+    return { webhook: created, secret: secret ?? "" };
   }
 
   it("delivers a message of a chosen chat, signed for the receiver", async () => {
@@ -109,6 +117,7 @@ describe("WebhookDispatcher", () => {
     expect(headers["webhook-signature"]).toBe(
       sign(secret, id, Number(headers["webhook-timestamp"]), body),
     );
+    expect(headers["authorization"]).toBe("Bearer receiver-token");
     expect(JSON.parse(body)).toMatchObject({
       type: "message.received",
       data: {
@@ -127,6 +136,17 @@ describe("WebhookDispatcher", () => {
     expect(logs).not.toContain(url);
   });
 
+  it("sends unsigned deliveries without a secret, still with an ID and the owner's headers", async () => {
+    webhook({ allChats: true, secret: null });
+
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.headers["webhook-signature"]).toBeUndefined();
+    expect(seen[0]?.headers["webhook-id"]).toMatch(/^msg_/);
+    expect(seen[0]?.headers["authorization"]).toBe("Bearer receiver-token");
+  });
+
   it("matches a chat chosen by one ID when the message names it by another", async () => {
     webhook({ chats: ["923001234567@c.us"] });
 
@@ -137,7 +157,7 @@ describe("WebhookDispatcher", () => {
 
   it("sends nothing for other chats, other accounts or a paused webhook", async () => {
     const chosen = webhook();
-    webhook({ allChats: true }).webhook;
+    webhook({ allChats: true });
     store.setEnabled(chosen.webhook.id, false);
     const lookup = vi.fn(async () => ["1@c.us"]);
 

@@ -29,6 +29,8 @@ export interface FormValues {
   readonly selected: ReadonlySet<string>;
   /** IDs typed by hand, one per line, as the owner typed them. */
   readonly otherChats: string;
+  /** Headers as the owner typed them, one per line. */
+  readonly headers: string;
 }
 
 export interface FormView {
@@ -38,6 +40,8 @@ export interface FormView {
   readonly values: FormValues;
   /** The chats to choose from, or undefined when the account is not connected. */
   readonly chats: readonly ChatOption[] | undefined;
+  /** What a webhook that is changed already has, without values. */
+  readonly current?: { readonly headerNames: readonly string[]; readonly signed: boolean };
   readonly message?: string;
 }
 
@@ -63,35 +67,51 @@ function chatList(view: FormView): string {
   return `<div class="chats">${section("Groups", groups)}${section("Contacts", people)}</div>`;
 }
 
+function currentAuth(view: FormView): string {
+  if (view.current === undefined) {
+    return "";
+  }
+  const names =
+    view.current.headerNames.length === 0 ? "none" : view.current.headerNames.join(", ");
+  return `<p class="hint">Now: headers ${escapeHtml(names)}; ${view.current.signed ? "signed with your secret" : "not signed"}. Leave the fields empty to keep them.</p>
+<label class="choice"><input type="checkbox" name="remove_headers" value="yes"><span>Remove all headers</span></label>
+<label class="choice"><input type="checkbox" name="remove_secret" value="yes"><span>Stop signing</span></label>`;
+}
+
 /** The page on which the owner adds or changes a webhook. Every value is shown as text. */
 export function setupForm(view: FormView): string {
   const { values } = view;
   const title = view.isNew ? "Add a webhook" : "Change a webhook";
   const allChecked = values.allChats ? " checked" : "";
   const someChecked = values.allChats ? "" : " checked";
-  const renew = view.isNew
-    ? ""
-    : `<label class="choice"><input type="checkbox" name="renew_secret" value="yes"><span>Create a new secret. The old one stops working at once.</span></label>`;
   const remove = view.isNew
     ? ""
     : `<button class="danger" type="submit" name="action" value="delete" formnovalidate>Delete webhook</button>`;
   return page(
     title,
     `<h1>${title}</h1>
-<p class="muted">For the WhatsApp account ${escapeHtml(view.accountName)}. Each new message that someone sends in the chosen chats is sent to your endpoint, signed with a secret. This page works once, until ${escapeHtml(view.expiresAt)}.</p>
+<p class="muted">For the WhatsApp account ${escapeHtml(view.accountName)}. New messages from the chosen chats are sent to your web address. This page works once, until ${escapeHtml(view.expiresAt)}.</p>
 ${notice(view.message)}
 <form method="post">
-<div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="60" required value="${escapeHtml(values.name)}"></div>
-<div class="field"><label for="url">Endpoint</label><input id="url" name="url" type="url" maxlength="2048" required placeholder="https://example.com/whatsapp" value="${escapeHtml(values.url)}"><p class="hint">It must use https and be reachable on the public internet.</p></div>
-<fieldset><legend>Chats</legend>
+<div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="60" required placeholder="For example: Orders" value="${escapeHtml(values.name)}"></div>
+<div class="field"><label for="url">Web address</label><input id="url" name="url" type="url" maxlength="2048" required placeholder="https://example.com/whatsapp" value="${escapeHtml(values.url)}"><p class="hint">Your system receives each new message here. It must start with https://.</p></div>
+<fieldset><legend>How your system knows it is us (optional)</legend>
+<label for="headers" style="margin-top:4px">Headers</label>
+<textarea id="headers" name="headers" placeholder="Authorization: Bearer your-token">${escapeHtml(values.headers)}</textarea>
+<p class="hint">One per line, as Name: value. Every call carries them.</p>
+<label for="secret" style="margin-top:12px">Signing secret</label>
+<input id="secret" name="secret" type="password" autocomplete="off" maxlength="256">
+<p class="hint">If you give one, every call is signed with it as Standard Webhooks describes.</p>
+${currentAuth(view)}
+</fieldset>
+<fieldset><legend>Chats (optional)</legend>
+<label class="choice"><input type="radio" name="chats" value="selected"${someChecked}><span>Only the chats chosen here or later</span></label>
 <label class="choice"><input type="radio" name="chats" value="all"${allChecked}><span>All chats of this account</span></label>
-<label class="choice"><input type="radio" name="chats" value="selected"${someChecked}><span>Only the chats chosen here</span></label>
 ${chatList(view)}
 <label for="other_chats" style="margin-top:12px">Other chat IDs</label>
 <textarea id="other_chats" name="other_chats" placeholder="923001234567@c.us">${escapeHtml(values.otherChats)}</textarea>
-<p class="hint">One per line, such as 923001234567@c.us for a person or 1203630@g.us for a group.</p>
+<p class="hint">You can also choose chats later by asking your AI assistant.</p>
 </fieldset>
-${renew}
 <div class="field"><label for="password">Owner password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required></div>
 <div class="actions">
@@ -103,25 +123,20 @@ ${remove}
   );
 }
 
-/** How a receiver checks a delivery, shown with the secret. */
-const VERIFY_HELP = `<p class="muted">Each delivery is a POST with JSON and the headers webhook-id, webhook-timestamp and webhook-signature, as Standard Webhooks describes. Check the signature with the secret before trusting a delivery, for example with a Standard Webhooks library. The same webhook-id can arrive twice, after a restart; handle it once.</p>`;
-
-/** The page after saving, with the secret when there is a new one. */
-export function savedPage(webhook: Webhook, secret: string | undefined, isNew: boolean): string {
-  const chats = webhook.allChats ? "All chats" : `${webhook.chats.length} chosen chats`;
-  const secretRow =
-    secret === undefined ? "" : `<dt>Secret</dt><dd><code>${escapeHtml(secret)}</code></dd>`;
-  const secretNotice =
-    secret === undefined
-      ? ""
-      : `<div class="notice">Copy the secret now and keep it in your receiver's settings. It is shown only once, and no AI client can read it.</div>`;
+/** The page after saving. Header values and the secret are never shown again. */
+export function savedPage(webhook: Webhook, isNew: boolean): string {
+  const chats = webhook.allChats
+    ? "All chats"
+    : webhook.chats.length === 0
+      ? "None yet. Ask your AI assistant to add contacts or groups."
+      : `${webhook.chats.length} chosen chats`;
+  const headers = webhook.headerNames.length === 0 ? "None" : webhook.headerNames.join(", ");
   return page(
     isNew ? "Webhook added" : "Webhook changed",
     `<h1>${isNew ? "Webhook added" : "Webhook changed"}</h1>
-${secretNotice}
-<dl><dt>Webhook ID</dt><dd>${escapeHtml(webhook.id)}</dd><dt>Name</dt><dd>${escapeHtml(webhook.name)}</dd><dt>Endpoint</dt><dd>${escapeHtml(webhook.url)}</dd><dt>Chats</dt><dd>${escapeHtml(chats)}</dd>${secretRow}</dl>
-${VERIFY_HELP}
-<p class="muted">This link no longer works. The AI client can list, test, pause and delete webhooks.</p>`,
+<dl><dt>Webhook ID</dt><dd>${escapeHtml(webhook.id)}</dd><dt>Name</dt><dd>${escapeHtml(webhook.name)}</dd><dt>Web address</dt><dd>${escapeHtml(webhook.url)}</dd><dt>Headers</dt><dd>${escapeHtml(headers)}</dd><dt>Signed</dt><dd>${webhook.signed ? "Yes, with your secret" : "No"}</dd><dt>Chats</dt><dd>${escapeHtml(chats)}</dd></dl>
+<p class="muted">Each call is a POST with JSON and the headers webhook-id and webhook-timestamp. The same webhook-id can arrive twice, after a restart; handle it once.</p>
+<p class="muted">This link no longer works. Your AI assistant can now list, test, pause and delete this webhook, and choose its chats.</p>`,
     { style: STYLE },
   );
 }

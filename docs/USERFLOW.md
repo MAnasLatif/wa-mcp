@@ -75,19 +75,21 @@ Section 8 of the SRS assigns every change to a row of the table (decisions D27 a
 ```mermaid
 flowchart TD
     ask["Owner asks the client to add a webhook"] --> link["Client gives a one-time link"]
-    link --> page["Owner enters a name, the endpoint, and all or chosen chats"]
+    link --> page["Owner enters a name, the web address, and optionally own headers and secret"]
     page --> password{"Owner password right?"}
     password -->|No| retry["Nothing saved. After five wrong ones the link locks"]
     password -->|Yes| check{"https and a public address?"}
     check -->|No| fix["The page shows the problem and keeps the input"]
-    check -->|Yes| secret["The page shows the secret once"]
-    secret --> deliver["New messages from the chosen chats reach the endpoint, signed"]
+    check -->|Yes| saved["Saved"]
+    saved --> chats["Owner tells the client which contacts and groups to listen to"]
+    chats --> deliver["New messages from those chats reach the endpoint"]
 ```
 
-1. The owner copies the secret into the receiver, which checks the signature of every delivery.
-2. The owner asks the client how many webhooks there are, or what happened to the deliveries. The client lists them without secrets or content.
-3. The owner asks the client to test, pause, resume or delete a webhook. To change the endpoint or the chats, the client gives a link to the same page for that webhook.
-4. When the endpoint keeps failing, the server turns the webhook off, and the list says so. The owner fixes the endpoint and asks the client to resume it.
+1. The receiver checks the owner's token in the headers, or the signature made with the owner's secret.
+2. The owner asks the client to add or remove contacts and groups of a webhook, or to listen to all chats, at any time.
+3. The owner asks the client how many webhooks there are, or what happened to the deliveries. The client lists them without header values, secrets or content.
+4. The owner asks the client to test, pause, resume or delete a webhook. To change the web address, headers or secret, the client gives a link to the same page for that webhook.
+5. When the endpoint keeps failing, the server turns the webhook off, and the list says so. The owner fixes the endpoint and asks the client to resume it.
 
 ## Session expires
 

@@ -38,7 +38,7 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Implemented: OAuth and a static token |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 75 tools |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 76 tools |
 | Permissions and confirmation | The only place that decides whether an action may run | Implemented |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
@@ -181,10 +181,10 @@ The attacker wants the account's messages to reach an endpoint of their choice, 
 
 | Threat | Protection | Tests |
 |---|---|---|
-| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only the owner password on the page saves an endpoint or chats, and wrong passwords count with approvals | `webhook-tools.test.ts` |
+| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only the owner password on the page saves an endpoint, headers or a secret, and wrong passwords count with approvals. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
 | A webhook that reaches the cloud metadata service, the host or a private network | Only https, and every address of the name must be public, checked again before each delivery. The request connects only to the checked addresses, and redirects are not followed. `http` and local addresses only in development | `endpoint.test.ts`, `webhook-tools.test.ts` |
-| A forged or replayed delivery at the owner's endpoint | Each delivery is signed with HMAC-SHA256 over its ID, time and body, as Standard Webhooks describes; the README shows how to check it and to refuse old times and repeated IDs | `endpoint.test.ts` (test vector), `dispatcher.test.ts` |
-| The secret or the endpoint reaches a client or the log | The secret is shown once, on the page. Tools show only the host of the endpoint, and logs only IDs, states and counts | `webhook-tools.test.ts`, `dispatcher.test.ts` |
+| A forged or replayed delivery at the owner's endpoint | The owner's headers, such as a token, travel only over https. With the owner's secret, each delivery is also signed with HMAC-SHA256 over its ID, time and body, as Standard Webhooks describes; the README shows how to check it and to refuse old times and repeated IDs. **Accepted:** without a secret, the receiver relies on its token alone | `endpoint.test.ts` (test vector), `dispatcher.test.ts` |
+| A header value, the secret or the endpoint reaches a client or the log | They are never shown again after the page, not even on it. Tools show only header names and the host of the endpoint, and logs only IDs, states and counts. The owner's headers cannot replace the headers that the server sets | `headers.test.ts`, `webhook-tools.test.ts`, `dispatcher.test.ts` |
 | An endpoint that hangs, fails or floods the disk | 10 seconds for each try, one delivery at a time for each webhook and four webhooks at a time, at most 1,000 waiting for each webhook, and the webhook is turned off after five failed deliveries in a row. Finished deliveries keep no content and are dropped after a week | `dispatcher.test.ts`, `webhook-store.test.ts` |
 | A page with the setup form posted from another site | The same checks as the approval page: the public origin, no script, no framing, and at most 128 KB | `webhook-tools.test.ts` |
 
@@ -235,7 +235,7 @@ flowchart TD
 | `accounts.json` | ID, name and whether each account connects at startup |
 | `server.lock` | A random owner and the time of the last renewal |
 | `oauth.json` | The registered clients, what the owner allowed each, and hashes of refresh tokens and client secrets |
-| `webhooks.db` | Webhooks, their chosen chats and secrets, and their deliveries, in SQLite. A waiting delivery holds the message until it finishes |
+| `webhooks.db` | Webhooks with the owner's headers and secrets, their chosen chats, and their deliveries, in SQLite. A waiting delivery holds the message until it finishes |
 | `session-<account id>/` | The browser profile that whatsapp-web.js `LocalAuth` keeps, so a session survives a restart without a copy step |
 
 - The folder is set to mode 700 and the files to 600 at startup.
@@ -549,7 +549,7 @@ Tested with a real account in its own chat, by a script that posted the form wit
 
 ## Webhooks
 
-A webhook sends new messages from chosen chats of an account to the owner's endpoint (decisions D38 to D40). Clients can manage webhooks but never add or change one.
+A webhook sends new messages from chosen chats of an account to the owner's endpoint (decisions D38 to D40). Only the owner adds one or changes where it sends; clients choose its chats and manage it.
 
 ```mermaid
 sequenceDiagram
@@ -560,12 +560,12 @@ sequenceDiagram
     Client->>Server: wa_get_webhook_setup_link
     Server-->>Client: One-time link
     Client-->>Owner: The link
-    Owner->>Server: Endpoint, chats and OWNER_PASSWORD
-    Server->>Server: Check the address, store, create the secret
-    Server-->>Owner: The secret, once
+    Owner->>Server: Address, own headers and secret, OWNER_PASSWORD
+    Server->>Server: Check the address and store
+    Client->>Server: wa_set_webhook_chats
     Note over Server: Later, someone writes in a chosen chat
     Server->>Server: Store the delivery
-    Server->>Endpoint: POST, signed
+    Server->>Endpoint: POST with the owner's headers, signed with a secret
     Endpoint-->>Server: 2xx
     Server->>Server: Mark delivered, drop the content
 ```
@@ -574,7 +574,7 @@ sequenceDiagram
 - For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
 - A delivery is stored before it is sent, so that a restart sends it. Each webhook gets one delivery at a time, in the order the messages arrived, and a delivery that waits for its retry holds back the later ones. Up to four webhooks are served at a time. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
 - A message with a file gets a new download link at each try, because links last 15 minutes. The receiver downloads the file itself; nothing is converted.
-- Pausing a webhook, changing its endpoint or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
+- Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
 - The page lists up to 500 chats of the account, newest first, groups apart from contacts, and takes other IDs as text. It works also while the account is disconnected, without the list.
 
 ## Environments

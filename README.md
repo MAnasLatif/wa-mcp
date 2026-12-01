@@ -441,6 +441,7 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_get_webhook_setup_link` | Returns a one-time link to the page that adds, changes or deletes a webhook |
 | `wa_list_webhooks` | Lists every webhook, its chats and its state, without the secret |
 | `wa_list_webhook_deliveries` | Lists the latest deliveries of a webhook, without the message content |
+| `wa_set_webhook_chats` | Adds or removes the contacts and groups of a webhook, or switches it to all chats |
 | `wa_test_webhook` | Sends a signed test event to a webhook at once |
 | `wa_set_webhook_enabled` | Pauses or resumes a webhook |
 | `wa_delete_webhook` | Deletes a webhook |
@@ -458,10 +459,10 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measuremen
 A webhook sends each new message that someone writes in the chosen chats of an account to your own HTTPS endpoint, so that your own system can react to it. The server itself still never replies.
 
 1. Ask the AI client, for example: "Add a webhook for my Personal account." It calls `wa_get_webhook_setup_link` and gives you a link.
-2. Open the link. Give the webhook a name and your endpoint, and choose all chats or some contacts and groups. Confirm with the owner password.
-3. Copy the secret that the page shows. It is shown only once, and no AI client can read it.
+2. Open the link. Give the webhook a name and your web address. If your system expects a token, add it as a header, such as `Authorization: Bearer your-token`, and if it checks signatures, give your own signing secret. Confirm with the owner password. Choosing chats here is optional.
+3. Tell the client which contacts and groups the webhook should listen to, for example: "Send messages from Ali and the Family group to my Orders webhook." It calls `wa_set_webhook_chats`. You can add or remove chats this way at any time, or choose all chats.
 
-Ask the client to list, test, pause, resume or delete webhooks. To change the endpoint or the chats, ask it for the link of that webhook. Webhooks need the manage permission, and `OWNER_PASSWORD`.
+Ask the client to list, test, pause, resume or delete webhooks. To change the web address, the headers or the secret, ask it for the link of that webhook: only you can change where messages go. Header values and the secret are never shown to a client. Webhooks need the manage permission, and `OWNER_PASSWORD`.
 
 Each delivery is a `POST` with JSON:
 
@@ -490,7 +491,7 @@ Each delivery is a `POST` with JSON:
 
 `message` has the same fields as in `wa_read_messages`. A message with a file also has `data.media`, with a `url` to download the file and its `expires_at`, 15 minutes later. `wa_test_webhook` sends the type `webhook.test` without a message.
 
-The headers `webhook-id`, `webhook-timestamp` and `webhook-signature` follow [Standard Webhooks](https://www.standardwebhooks.com), so any of its libraries can check them. Check each delivery before you trust it, for example in Node.js:
+Every delivery carries your own headers and the headers `webhook-id` and `webhook-timestamp`. With a signing secret, it also carries `webhook-signature`; all three follow [Standard Webhooks](https://www.standardwebhooks.com), so any of its libraries can check them. A secret that starts with `whsec_` is read as that standard's base64; any other secret is used as its own text. Check each delivery before you trust it, for example in Node.js:
 
 ```js
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -500,7 +501,9 @@ function isGenuine(secret, headers, body) {
   const id = headers["webhook-id"];
   const timestamp = headers["webhook-timestamp"];
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
-  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const key = secret.startsWith("whsec_")
+    ? Buffer.from(secret.slice("whsec_".length), "base64")
+    : Buffer.from(secret, "utf8");
   const expected = Buffer.from(
     createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest("base64"),
   );

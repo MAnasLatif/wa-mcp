@@ -61,7 +61,7 @@ describe("tool guard", () => {
     const writer = { ...READER, level: "write" } as const;
     const webhookTools = tools.filter(({ name }) => name.includes("webhook"));
 
-    expect(webhookTools).toHaveLength(6);
+    expect(webhookTools).toHaveLength(7);
     for (const { name, annotations } of webhookTools) {
       const kind = toolKind(name, annotations["readOnlyHint"] === true);
       expect([name, kind, mayUseTool(writer, kind)]).toEqual([name, "manage", false]);

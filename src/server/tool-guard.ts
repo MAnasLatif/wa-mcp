@@ -26,6 +26,7 @@ const MANAGE = new Set([
   "wa_get_webhook_setup_link",
   "wa_list_webhooks",
   "wa_list_webhook_deliveries",
+  "wa_set_webhook_chats",
   "wa_test_webhook",
   "wa_set_webhook_enabled",
   "wa_delete_webhook",

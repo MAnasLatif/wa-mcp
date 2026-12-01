@@ -5,6 +5,7 @@ import type { Logger } from "../logging/logger.js";
 import { readSmallBody } from "../server/form.js";
 import { PAGE_HEADERS } from "../server/html-page.js";
 import { EndpointError, parseEndpoint, resolveEndpoint } from "./endpoint.js";
+import { HeaderProblem, parseHeaderLines, validSecret } from "./headers.js";
 import type { SetupLinks, SetupTarget } from "./setup-links.js";
 import {
   type ChatOption,
@@ -16,7 +17,7 @@ import {
   setupForm,
   unavailablePage,
 } from "./setup-page.js";
-import { MAX_CHATS, type Webhook, type WebhookStore } from "./webhook-store.js";
+import { MAX_CHATS, type Webhook, type WebhookHeader, type WebhookStore } from "./webhook-store.js";
 
 /** Room for a few hundred chosen chats. A larger body is refused unread. */
 const MAX_FORM_BYTES = 128 * 1024;
@@ -100,6 +101,7 @@ function valuesOf(webhook: Webhook | undefined): FormValues {
     allChats: webhook?.allChats ?? false,
     selected: new Set(webhook?.chats.map((chat) => chat.id) ?? []),
     otherChats: "",
+    headers: "",
   };
 }
 
@@ -110,6 +112,9 @@ function valuesFromForm(form: URLSearchParams): FormValues {
     allChats: form.get("chats") === "all",
     selected: new Set(form.getAll("chat")),
     otherChats: form.get("other_chats") ?? "",
+    // Kept on the form after a problem, so the owner need not type them again. The page is
+    // private and never cached. The secret is never shown again.
+    headers: form.get("headers") ?? "",
   };
 }
 
@@ -132,9 +137,6 @@ function chosenChats(
   if (ids.length > MAX_CHATS) {
     throw new FormProblem(`Choose at most ${MAX_CHATS} chats, or choose all chats.`);
   }
-  if (!values.allChats && ids.length === 0) {
-    throw new FormProblem("Choose at least one chat, or choose all chats.");
-  }
   const names = new Map(options?.map((chat) => [chat.id, chat.name]) ?? []);
   return ids.map((id) => ({ id, name: names.get(id) ?? null }));
 }
@@ -145,6 +147,41 @@ function validName(value: string): string {
     throw new FormProblem(`The name must have 1 to ${MAX_NAME_LENGTH} characters.`);
   }
   return name;
+}
+
+/**
+ * The headers to store: new ones, none when the owner removes them, or undefined to keep the
+ * current ones of a webhook that is changed.
+ */
+function headersFrom(form: URLSearchParams, isNew: boolean): WebhookHeader[] | undefined {
+  if (form.get("remove_headers") === "yes") {
+    return [];
+  }
+  const text = form.get("headers") ?? "";
+  if (text.trim() === "" && !isNew) {
+    return undefined;
+  }
+  try {
+    return parseHeaderLines(text);
+  } catch (error) {
+    throw error instanceof HeaderProblem ? new FormProblem(error.message) : error;
+  }
+}
+
+/** The secret to store: a new one, null for none, or undefined to keep the current one. */
+function secretFrom(form: URLSearchParams, isNew: boolean): string | null | undefined {
+  if (form.get("remove_secret") === "yes") {
+    return null;
+  }
+  const text = form.get("secret") ?? "";
+  if (text.trim() === "") {
+    return isNew ? null : undefined;
+  }
+  try {
+    return validSecret(text);
+  } catch (error) {
+    throw error instanceof HeaderProblem ? new FormProblem(error.message) : error;
+  }
 }
 
 /** Checks the address and that it leads to the public internet, before it is stored. */
@@ -182,6 +219,9 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
       expiresAt: target.expiresAt.toISOString(),
       values,
       chats: withChosen(await chatOptions(accounts, target.accountId), webhook),
+      ...(webhook === undefined
+        ? {}
+        : { current: { headerNames: webhook.headerNames, signed: webhook.signed } }),
       ...(message === undefined ? {} : { message }),
     });
   };
@@ -190,34 +230,45 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
     target: SetupTarget,
     webhook: Webhook | undefined,
     values: FormValues,
-    renewSecret: boolean,
+    form: URLSearchParams,
   ): Promise<string> => {
+    const isNew = webhook === undefined;
     const chats = chosenChats(values, await chatOptions(accounts, target.accountId));
-    const settings = {
-      name: validName(values.name),
-      url: await validUrl(values.url, allowLocal),
-      allChats: values.allChats,
-      chats: values.allChats ? [] : chats,
-    };
+    const name = validName(values.name);
+    const url = await validUrl(values.url, allowLocal);
+    const headers = headersFrom(form, isNew);
+    const secret = secretFrom(form, isNew);
     if (webhook === undefined) {
       if (store.list(target.accountId).length >= MAX_WEBHOOKS_PER_ACCOUNT) {
         throw new FormProblem(
           `This account already has ${MAX_WEBHOOKS_PER_ACCOUNT} webhooks. Delete one first.`,
         );
       }
-      const created = store.create({ accountId: target.accountId, ...settings });
-      logger.info("webhook.created", {
-        webhookId: created.webhook.id,
+      const created = store.create({
         accountId: target.accountId,
+        name,
+        url,
+        allChats: values.allChats,
+        chats,
+        headers: headers ?? [],
+        secret: secret ?? null,
       });
-      return savedPage(created.webhook, created.secret, true);
+      logger.info("webhook.created", { webhookId: created.id, accountId: target.accountId });
+      return savedPage(created, true);
     }
-    const updated = store.update(webhook.id, settings, renewSecret);
+    const updated = store.update(webhook.id, {
+      name,
+      url,
+      allChats: values.allChats,
+      chats,
+      ...(headers === undefined ? {} : { headers }),
+      ...(secret === undefined ? {} : { secret }),
+    });
     if (updated === undefined) {
       return notFoundPage();
     }
-    logger.info("webhook.updated", { webhookId: webhook.id, renewedSecret: renewSecret });
-    return savedPage(updated.webhook, updated.secret, false);
+    logger.info("webhook.updated", { webhookId: webhook.id });
+    return savedPage(updated, false);
   };
 
   return async (token, request, response) => {
@@ -297,7 +348,7 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
       return;
     }
     try {
-      const html = await save(target, webhook, values, form.get("renew_secret") === "yes");
+      const html = await save(target, webhook, values, form);
       links.revoke(token);
       send(response, 200, html);
     } catch (error) {

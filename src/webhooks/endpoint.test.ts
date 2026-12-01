@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ import {
   postJson,
   resolveEndpoint,
 } from "./endpoint.js";
-import { sign, signedHeaders } from "./signature.js";
+import { deliveryHeaders, sign } from "./signature.js";
 
 describe("isPrivateAddress", () => {
   it.each([
@@ -208,11 +209,23 @@ describe("signature", () => {
     ).toBe("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
   });
 
-  it("builds the three headers", () => {
-    expect(signedHeaders("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_1", 10, "{}")).toEqual({
+  it("builds the headers of a delivery, signed only with a secret", () => {
+    expect(deliveryHeaders("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_1", 10, "{}")).toEqual({
       "webhook-id": "msg_1",
       "webhook-timestamp": "10",
       "webhook-signature": sign("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_1", 10, "{}"),
     });
+    expect(deliveryHeaders(null, "msg_1", 10, "{}")).toEqual({
+      "webhook-id": "msg_1",
+      "webhook-timestamp": "10",
+    });
+  });
+
+  it("uses a secret in another format as its own bytes", () => {
+    const expected = createHmac("sha256", "my own signing secret")
+      .update("msg_1.10.{}")
+      .digest("base64");
+
+    expect(sign("my own signing secret", "msg_1", 10, "{}")).toBe(`v1,${expected}`);
   });
 });
