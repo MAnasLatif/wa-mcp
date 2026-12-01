@@ -1,0 +1,319 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReceivedMessage } from "../accounts/session.js";
+import { createLogger } from "../logging/logger.js";
+import { message } from "../testing/fake-whatsapp.js";
+import { WebhookDispatcher } from "./dispatcher.js";
+import { sign } from "./signature.js";
+import {
+  FAILED_DELIVERIES_TO_DISABLE,
+  MAX_PENDING_PER_WEBHOOK,
+  WebhookStore,
+} from "./webhook-store.js";
+
+const ACCOUNT = "acc_0123456789abcdef";
+
+interface Seen {
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+}
+
+function received(chatId: string, aliases: readonly string[] = [chatId]): ReceivedMessage {
+  return { message: message(chatId, 1, "Hello"), chatIds: async () => aliases };
+}
+
+describe("WebhookDispatcher", () => {
+  let directory: string;
+  let store: WebhookStore;
+  let server: Server;
+  let url: string;
+  let seen: Seen[];
+  let statuses: number[];
+  let logs: string;
+  let dispatcher: WebhookDispatcher;
+
+  const logger = createLogger({
+    write: (line: string) => {
+      logs += line;
+      return true;
+    },
+  });
+
+  function newDispatcher(retryDelaysMs: readonly number[] = [10, 20]): WebhookDispatcher {
+    return new WebhookDispatcher({
+      store,
+      logger,
+      allowLocal: true,
+      retryDelaysMs,
+      timeoutMs: 1_000,
+      mediaLink: (accountId, messageId) => ({
+        url: `https://wa.example.com/media/${accountId}/${messageId}`,
+        expiresAt: new Date("2026-12-01T10:15:00.000Z"),
+      }),
+    });
+  }
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "wa-mcp-dispatch-"));
+    store = WebhookStore.open(directory).store;
+    seen = [];
+    statuses = [];
+    logs = "";
+    server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        seen.push({ headers: request.headers, body });
+        response.writeHead(statuses.shift() ?? 200).end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+    dispatcher = newDispatcher();
+    dispatcher.start();
+  });
+
+  afterEach(async () => {
+    await dispatcher.stop();
+    store.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  function webhook(settings: { allChats?: boolean; chats?: string[] } = {}) {
+    return store.create({
+      accountId: ACCOUNT,
+      name: "Orders",
+      url,
+      allChats: settings.allChats ?? false,
+      chats: (settings.chats ?? ["923001234567@c.us"]).map((id) => ({ id, name: null })),
+    });
+  }
+
+  it("delivers a message of a chosen chat, signed for the receiver", async () => {
+    const { webhook: created, secret } = webhook();
+
+    dispatcher.receive(ACCOUNT, received("923001234567@c.us"));
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    const [{ headers, body }] = seen as [Seen];
+    const id = String(headers["webhook-id"]);
+    expect(id).toMatch(/^msg_[0-9a-f]{24}$/);
+    expect(headers["webhook-signature"]).toBe(
+      sign(secret, id, Number(headers["webhook-timestamp"]), body),
+    );
+    expect(JSON.parse(body)).toMatchObject({
+      type: "message.received",
+      data: {
+        webhook_id: created.id,
+        account_id: ACCOUNT,
+        message: { chatId: "923001234567@c.us", body: "Hello", fromMe: false },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(store.deliveries(created.id, 10)).toMatchObject([
+        { state: "delivered", lastStatus: 200 },
+      ]),
+    );
+    expect(logs).toContain("webhook.delivered");
+    expect(logs).not.toContain("Hello");
+    expect(logs).not.toContain(url);
+  });
+
+  it("matches a chat chosen by one ID when the message names it by another", async () => {
+    webhook({ chats: ["923001234567@c.us"] });
+
+    dispatcher.receive(ACCOUNT, received("555@lid", ["555@lid", "923001234567@c.us"]));
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+  });
+
+  it("sends nothing for other chats, other accounts or a paused webhook", async () => {
+    const chosen = webhook();
+    webhook({ allChats: true }).webhook;
+    store.setEnabled(chosen.webhook.id, false);
+    const lookup = vi.fn(async () => ["1@c.us"]);
+
+    dispatcher.receive(ACCOUNT, { message: message("1@c.us", 1), chatIds: lookup });
+    dispatcher.receive("acc_ffffffffffffffff", received("923001234567@c.us"));
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    // Only the paused webhook watches chosen chats, and it is not asked.
+    expect(lookup).not.toHaveBeenCalled();
+    expect(JSON.parse(seen[0]?.body ?? "{}").data.message.chatId).toBe("1@c.us");
+  });
+
+  it("asks for the other IDs of a chat only once for several webhooks", async () => {
+    webhook({ chats: ["2@c.us"] });
+    webhook({ chats: ["3@c.us"] });
+    const lookup = vi.fn(async () => ["1@c.us"]);
+
+    dispatcher.receive(ACCOUNT, { message: message("1@c.us", 1), chatIds: lookup });
+
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    expect(seen).toEqual([]);
+  });
+
+  it("adds a fresh download link for a message with a file", async () => {
+    webhook({ allChats: true });
+
+    dispatcher.receive(ACCOUNT, {
+      message: { ...message("1@c.us", 1), hasMedia: true, type: "image" },
+      chatIds: async () => ["1@c.us"],
+    });
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(JSON.parse(seen[0]?.body ?? "{}").data.media).toEqual({
+      url: `https://wa.example.com/media/${ACCOUNT}/false_1@c.us_1`,
+      expires_at: "2026-12-01T10:15:00.000Z",
+    });
+  });
+
+  it("tries again with the same ID after a failure, and finishes after a success", async () => {
+    const { webhook: created } = webhook({ allChats: true });
+    statuses = [500, 503];
+
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+
+    await vi.waitFor(() =>
+      expect(store.deliveries(created.id, 10)).toMatchObject([
+        { state: "delivered", attempts: 3, lastStatus: 200 },
+      ]),
+    );
+    expect(new Set(seen.map(({ headers }) => headers["webhook-id"])).size).toBe(1);
+    expect(logs).toContain("webhook.delivery_retry");
+  });
+
+  it("fails a delivery after the last try, and turns off a webhook that keeps failing", async () => {
+    await dispatcher.stop();
+    dispatcher = newDispatcher([]);
+    dispatcher.start();
+    const { webhook: created } = webhook({ allChats: true });
+    statuses = Array.from({ length: FAILED_DELIVERIES_TO_DISABLE }, () => 500);
+
+    for (let index = 0; index < FAILED_DELIVERIES_TO_DISABLE; index += 1) {
+      dispatcher.receive(ACCOUNT, received("1@c.us"));
+      await vi.waitFor(() => expect(seen).toHaveLength(index + 1));
+      await vi.waitFor(() => expect(store.pendingCount(created.id)).toBe(0));
+    }
+
+    await vi.waitFor(() =>
+      expect(store.get(created.id)).toMatchObject({ enabled: false, disabledReason: "failing" }),
+    );
+    expect(logs).toContain("webhook.delivery_failed");
+    expect(logs).toContain("webhook.disabled");
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen).toHaveLength(FAILED_DELIVERIES_TO_DISABLE);
+  });
+
+  it("sends what waited from before a restart", async () => {
+    await dispatcher.stop();
+    const { webhook: created } = webhook({ allChats: true });
+    store.enqueue(
+      created.id,
+      "message.received",
+      JSON.stringify({ type: "message.received", data: {} }),
+    );
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+
+    dispatcher = newDispatcher();
+    dispatcher.start();
+
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+  });
+
+  function neverAnswer(): void {
+    server.removeAllListeners("request");
+    server.on("request", (_request, response) => {
+      seen.push({ headers: {}, body: "" });
+      // Never answers, so the delivery stays in progress.
+      void response;
+    });
+  }
+
+  it("stops a delivery in progress when it stops, and keeps it waiting", async () => {
+    const { webhook: created } = webhook({ allChats: true });
+    neverAnswer();
+
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await dispatcher.stop();
+
+    expect(store.deliveries(created.id, 10)).toMatchObject([{ state: "pending", attempts: 0 }]);
+  });
+
+  it("refuses new events for a webhook with too many waiting", async () => {
+    const { webhook: created } = webhook({ allChats: true });
+    neverAnswer();
+    for (let index = 0; index < MAX_PENDING_PER_WEBHOOK; index += 1) {
+      store.enqueue(created.id, "message.received", "{}");
+    }
+
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+
+    await vi.waitFor(() => expect(logs).toContain("webhook.queue_full"));
+    expect(store.pendingCount(created.id)).toBe(MAX_PENDING_PER_WEBHOOK);
+  });
+
+  it("reports a failed lookup without stopping", async () => {
+    webhook();
+
+    dispatcher.receive(ACCOUNT, {
+      message: message("1@c.us", 1),
+      chatIds: async () => {
+        throw new Error("lookup");
+      },
+    });
+
+    await vi.waitFor(() => expect(logs).toContain("webhook.receive_failed"));
+  });
+
+  it("sends a test event at once and reports the answer", async () => {
+    const { webhook: created } = webhook();
+    store.setEnabled(created.id, false);
+    statuses = [404];
+
+    expect(await dispatcher.test(created)).toMatchObject({
+      ok: false,
+      status: 404,
+      error: "status",
+    });
+    expect(await dispatcher.test(created)).toMatchObject({ ok: true, status: 200, error: null });
+    expect(JSON.parse(seen[0]?.body ?? "{}")).toMatchObject({
+      type: "webhook.test",
+      data: { webhook_id: created.id, account_id: ACCOUNT },
+    });
+    expect(store.deliveries(created.id, 10)).toEqual([]);
+  });
+
+  it("reports a test to an endpoint that cannot be reached, or a deleted webhook", async () => {
+    const { webhook: created } = webhook();
+    const unreachable = { ...created, url: "http://127.0.0.1:1/hook" };
+
+    expect(await dispatcher.test(unreachable)).toMatchObject({
+      ok: false,
+      status: null,
+      error: "connection_failed",
+    });
+    store.delete(created.id);
+    expect(await dispatcher.test(created)).toMatchObject({ ok: false, error: "deleted" });
+  });
+
+  it("ignores messages before it starts", async () => {
+    await dispatcher.stop();
+    webhook({ allChats: true });
+
+    dispatcher.receive(ACCOUNT, received("1@c.us"));
+    dispatcher.wake();
+
+    expect(store.due(10)).toEqual([]);
+  });
+});
