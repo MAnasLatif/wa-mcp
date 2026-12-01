@@ -27,6 +27,17 @@ class FakeSession implements WhatsAppSession {
     this.isOpen = true;
   }
 
+  logouts = 0;
+  logoutError: Error | undefined;
+
+  async logout(): Promise<void> {
+    this.logouts += 1;
+    this.isOpen = false;
+    if (this.logoutError) {
+      throw this.logoutError;
+    }
+  }
+
   async stop(): Promise<void> {
     this.stops += 1;
     await new Promise((resolve) => setTimeout(resolve, this.stopDelayMs));
@@ -520,6 +531,215 @@ describe("AccountManager", () => {
       await vi.waitFor(() => expect(logs).toContain("storage.save_failed"));
       expect(statusOf(id)?.status).toBe("connected");
       expect(logs).not.toContain("/private/path");
+    });
+  });
+
+  describe("renaming", () => {
+    it("renames an account, keeps it, and refuses a name that another account has", async () => {
+      const { id } = manager.add("Personal");
+      manager.add("Work");
+
+      expect(manager.rename(id, "  Home   phone ")).toMatchObject({ id, name: "Home phone" });
+      expect(manager.rename(id, "HOME PHONE").name).toBe("HOME PHONE");
+      expect(() => manager.rename(id, "work")).toThrow(AccountError);
+      expect(() => manager.rename(id, "")).toThrow(AccountError);
+      await vi.waitFor(() =>
+        expect(store.accounts).toEqual([
+          { id, name: "HOME PHONE", connect: false },
+          expect.objectContaining({ name: "Work" }),
+        ]),
+      );
+    });
+  });
+
+  describe("removing", () => {
+    let deleted: string[];
+    let removing: AccountManager;
+
+    beforeEach(() => {
+      deleted = [];
+      removing = new AccountManager(
+        (accountId, events) => {
+          const created = new FakeSession(accountId, events);
+          prepare(created);
+          sessions.push(created);
+          return created;
+        },
+        store,
+        createLogger({
+          write: (line: string) => {
+            logs += line;
+            return true;
+          },
+        }),
+        {
+          deleteProfile: async (accountId) => {
+            if (accountId === "fail") {
+              throw new Error("disk");
+            }
+            deleted.push(accountId);
+          },
+        },
+      );
+    });
+
+    it("signs a connected account out, deletes its session and forgets it", async () => {
+      const { id } = removing.add("Personal");
+      await removing.connect(id);
+      session().events.onReady();
+
+      await removing.remove(id);
+
+      expect(session().logouts).toBe(1);
+      expect(deleted).toEqual([id]);
+      expect(removing.list()).toEqual([]);
+      expect(store.accounts).toEqual([]);
+      expect(() => removing.port(id)).toThrow("no account");
+      expect(logs).toContain("account.removed");
+    });
+
+    it("deletes the session of an account that is not connected", async () => {
+      const { id } = removing.add("Personal");
+
+      await removing.remove(id);
+
+      expect(sessions).toEqual([]);
+      expect(deleted).toEqual([id]);
+      expect(removing.list()).toEqual([]);
+    });
+
+    it("still removes an account when signing out fails", async () => {
+      prepare = (created) => {
+        created.logoutError = new Error("offline");
+      };
+      const { id } = removing.add("Personal");
+      await removing.connect(id);
+
+      await removing.remove(id);
+
+      expect(removing.list()).toEqual([]);
+      expect(logs).toContain("account.logout_failed");
+    });
+
+    it("reports a session that could not be deleted", async () => {
+      const failing = new AccountManager(
+        () => new FakeSession("x", {} as SessionEvents),
+        store,
+        createLogger({
+          write: (line: string) => {
+            logs += line;
+            return true;
+          },
+        }),
+        {
+          deleteProfile: async () => Promise.reject(new Error("disk")),
+        },
+      );
+      const { id } = failing.add("Personal");
+
+      await failing.remove(id);
+
+      expect(logs).toContain("account.delete_failed");
+    });
+
+    it("explains an unknown account", async () => {
+      await expect(removing.remove("acc_unknown")).rejects.toThrow(AccountError);
+    });
+  });
+
+  describe("connecting again by itself", () => {
+    let retrying: AccountManager;
+
+    beforeEach(() => {
+      retrying = new AccountManager(
+        (accountId, events) => {
+          const created = new FakeSession(accountId, events);
+          prepare(created);
+          sessions.push(created);
+          return created;
+        },
+        store,
+        createLogger({
+          write: (line: string) => {
+            logs += line;
+            return true;
+          },
+        }),
+        { retryDelaysMs: [200, 40] },
+      );
+    });
+
+    afterEach(async () => {
+      await retrying.stop();
+    });
+
+    async function connectedHere(): Promise<string> {
+      const { id } = retrying.add("Personal");
+      await retrying.connect(id);
+      session().events.onReady();
+      return id;
+    }
+
+    it("tries again after a lost connection, shows when, and starts over once connected", async () => {
+      const id = await connectedHere();
+
+      session().events.onClosed("connection_lost");
+      await vi.waitFor(() =>
+        expect(retrying.list()[0]).toMatchObject({
+          status: "disconnected",
+          problem: "connection_lost",
+          nextRetryAt: expect.any(String),
+        }),
+      );
+      await vi.waitFor(() => expect(sessions).toHaveLength(2));
+      expect(retrying.list()[0]).not.toHaveProperty("nextRetryAt");
+
+      session().events.onReady();
+      session().events.onClosed("connection_lost");
+      await vi.waitFor(() => expect(sessions).toHaveLength(3));
+      expect(logs).toContain(`"event":"account.retry_scheduled","accountId":"${id}","attempt":1`);
+      expect(logs.match(/"attempt":2/g)).toBeNull();
+    });
+
+    it("gives up after the last try", async () => {
+      prepare = (created) => {
+        created.startError = new Error("no browser");
+      };
+      await retrying.connect(retrying.add("Personal").id);
+
+      await vi.waitFor(() => expect(logs).toContain("account.retries_exhausted"));
+      expect(sessions).toHaveLength(3);
+    });
+
+    it.each(["conflict", "signed_out", "sign_in_expired"] as const)(
+      "does not try again after %s",
+      async (reason) => {
+        await connectedHere();
+
+        session().events.onClosed(reason);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+
+        expect(sessions).toHaveLength(1);
+        expect(retrying.list()[0]).not.toHaveProperty("nextRetryAt");
+      },
+    );
+
+    it("stops trying when the owner disconnects, connects or the server stops", async () => {
+      const id = await connectedHere();
+      session().events.onClosed("connection_lost");
+      await vi.waitFor(() => expect(retrying.list()[0]).toHaveProperty("nextRetryAt"));
+
+      await retrying.disconnect(id);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(sessions).toHaveLength(1);
+
+      await retrying.connect(id);
+      session().events.onReady();
+      session().events.onClosed("connection_lost");
+      await vi.waitFor(() => expect(retrying.list()[0]).toHaveProperty("nextRetryAt"));
+      await retrying.stop();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(sessions).toHaveLength(2);
     });
   });
 });

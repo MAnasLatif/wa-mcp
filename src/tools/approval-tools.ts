@@ -202,6 +202,46 @@ export function registerApprovalTools(
     );
 
     server.registerTool(
+      "wa_remove_account",
+      {
+        title: "Remove a WhatsApp account",
+        description:
+          "Asks the owner to approve removing an account. It is then signed out of WhatsApp, its session is deleted, and it leaves the list. Signing in again needs a new account and a new QR code.",
+        inputSchema: z.strictObject({ account_id: accountId }),
+        annotations: { ...ASKS, destructiveHint: true },
+      },
+      (input) =>
+        runTool("wa_remove_account", logger, () => {
+          const account = manager.list().find((candidate) => candidate.id === input.account_id);
+          if (account === undefined) {
+            throw new AccountError(
+              "There is no account with this ID. List the accounts to see the IDs.",
+            );
+          }
+          return ask(
+            {
+              title: "Remove a WhatsApp account",
+              account: account.name,
+              details: [
+                ["Account ID", account.id],
+                ["Status", account.status],
+                [
+                  "What happens",
+                  account.status === "connected"
+                    ? "The account is signed out of WhatsApp, its session is deleted from the server, and it leaves the list."
+                    : "Its session is deleted from the server and it leaves the list. It is not connected, so remove it on the phone under Linked devices too.",
+                ],
+              ],
+            },
+            async () => {
+              await manager.remove(input.account_id);
+              return { status: "removed", account_id: input.account_id };
+            },
+          );
+        }),
+    );
+
+    server.registerTool(
       "wa_get_approval",
       {
         title: "Get the state of an approval",

@@ -180,7 +180,12 @@ export class FakePort implements WhatsAppPort {
 
 /** A session that starts at once and uses the given port. */
 export function fakeSession(port: WhatsAppPort = new FakePort()): WhatsAppSession {
-  return { start: async () => undefined, stop: async () => undefined, port };
+  return {
+    start: async () => undefined,
+    stop: async () => undefined,
+    logout: async () => undefined,
+    port,
+  };
 }
 
 export function chat(id: string, overrides: Partial<ChatDetails> = {}): ChatDetails {

@@ -20,14 +20,17 @@ const accountSchema = z.object({
   problem: z
     .enum(["signed_out", "sign_in_expired", "conflict", "connection_lost", "start_failed"])
     .optional(),
+  nextRetryAt: z.string().optional(),
 });
 
 const PROBLEM_HELP: Readonly<Record<AccountProblem, string>> = {
   signed_out: "WhatsApp signed this account out. Connect it again and scan a new code.",
   sign_in_expired: "Nobody scanned the code in time. Connect the account again for a new code.",
   conflict: "WhatsApp Web was opened elsewhere with this session. Connect the account again.",
-  connection_lost: "The connection was lost. Connect the account again.",
-  start_failed: "WhatsApp Web could not be opened. Try to connect again.",
+  connection_lost:
+    "The connection was lost. The server tries again by itself; wa_list_accounts shows when. Connect the account to try at once.",
+  start_failed:
+    "WhatsApp Web could not be opened. The server tries again by itself; wa_list_accounts shows when.",
 };
 
 async function signInResult(state: SignInState): Promise<CallToolResult> {
@@ -111,6 +114,29 @@ export function registerAccountTools(manager: AccountManager, logger: Logger): T
         },
       },
       ({ name }) => runTool("wa_add_account", logger, () => jsonResult({ ...manager.add(name) })),
+    );
+
+    server.registerTool(
+      "wa_rename_account",
+      {
+        title: "Rename a WhatsApp account",
+        description: "Changes the name that the owner uses for an account.",
+        inputSchema: z.strictObject({
+          account_id: accountId,
+          name: z.string().max(200).describe("The new name"),
+        }),
+        outputSchema: accountSchema,
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      ({ account_id, name }) =>
+        runTool("wa_rename_account", logger, () =>
+          jsonResult({ ...manager.rename(account_id, name) }),
+        ),
     );
 
     server.registerTool(

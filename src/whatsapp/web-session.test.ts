@@ -29,6 +29,7 @@ class FakeClient extends EventEmitter {
     this.pupPage = new FakePage();
   });
   readonly destroy = vi.fn(async () => undefined);
+  readonly logout = vi.fn(async () => undefined);
   // Reading is tested with the port itself.
   readonly getChats = vi.fn(async () => []);
   readonly getChatById = vi.fn();
@@ -115,6 +116,35 @@ describe("WebSession", () => {
     await session.stop();
 
     expect(events.onClosed).not.toHaveBeenCalled();
+  });
+
+  it("signs out through WhatsApp, and then counts as stopped", async () => {
+    const { client, session } = create();
+    await session.start();
+
+    await session.logout();
+    await session.logout();
+    await session.stop();
+
+    expect(client.logout).toHaveBeenCalledOnce();
+    expect(client.destroy).not.toHaveBeenCalled();
+  });
+
+  it("closes the browser when signing out does not finish", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { client, session } = create();
+      await session.start();
+      client.logout.mockImplementation(() => new Promise(() => undefined));
+
+      const loggingOut = session.logout();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await loggingOut;
+
+      expect(client.destroy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("passes on a failed start", async () => {

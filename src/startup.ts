@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
@@ -18,7 +19,7 @@ import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
 import { registerSendTools } from "./tools/send-tools.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
-import { createWebSessionFactory } from "./whatsapp/web-session.js";
+import { createWebSessionFactory, profileDirectory } from "./whatsapp/web-session.js";
 
 export const SHUTDOWN_GRACE_MS = 3_000;
 
@@ -94,7 +95,10 @@ export async function start(
     },
     options.lockTimings,
   );
-  const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger);
+  const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger, {
+    deleteProfile: (accountId) =>
+      rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true }),
+  });
   const mediaLinks = new MediaLinks();
   const journal = new SendJournal();
   const approvals = new ApprovalStore(
