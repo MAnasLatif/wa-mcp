@@ -50,6 +50,8 @@ const environmentSchema = z.object({
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
+  // Only the owner knows it, so no client can approve an action on the owner's behalf.
+  OWNER_PASSWORD: z.string().min(12, "must have at least 12 characters").max(200).optional(),
 });
 
 type ParsedEnvironment = z.output<typeof environmentSchema>;
@@ -62,6 +64,8 @@ export interface Configuration {
   readonly port: number;
   readonly publicUrl: URL;
   readonly accessToken: string;
+  /** Approves actions outside the conversation. Without it, such actions are refused. */
+  readonly ownerPassword: string | undefined;
 }
 
 /** Lists what is wrong by variable name only, so that it is safe to print and log. */
@@ -106,6 +110,10 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
   }
 
   const parsed = result.data;
+  // Clients know the token, so a password equal to it would let them approve.
+  if (parsed.OWNER_PASSWORD !== undefined && parsed.OWNER_PASSWORD === parsed.MCP_ACCESS_TOKEN) {
+    throw new ConfigurationError(["OWNER_PASSWORD must differ from MCP_ACCESS_TOKEN"]);
+  }
   if (parsed.NODE_ENV === "production" && parsed.PUBLIC_URL.protocol !== "https:") {
     throw new ConfigurationError(["PUBLIC_URL must use https in production"]);
   }
@@ -115,5 +123,6 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
+    ownerPassword: parsed.OWNER_PASSWORD,
   };
 }

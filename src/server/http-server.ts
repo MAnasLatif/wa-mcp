@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
+import type { ApprovalHandler } from "../approvals/approval-route.js";
 import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
 import { createAuthorizationCheck } from "./access.js";
@@ -19,6 +20,8 @@ export interface HttpServerOptions {
   readonly logger: Logger;
   /** Serves download links at /media/<token>. */
   readonly media?: MediaHandler;
+  /** Serves approval pages at /approve/<token>. */
+  readonly approvals?: ApprovalHandler;
 }
 
 function sendJson(
@@ -48,13 +51,17 @@ function pathOf(request: IncomingMessage): string {
 }
 
 const MEDIA_PREFIX = "/media/";
+const APPROVAL_PREFIX = "/approve/";
 
 /** Names a route for the log. A path that is not known could contain anything, such as a token. */
 function routeOf(path: string): string {
   if (path === "/mcp" || path === "/health") {
     return path;
   }
-  return path.startsWith(MEDIA_PREFIX) ? "/media" : "unknown";
+  if (path.startsWith(MEDIA_PREFIX)) {
+    return "/media";
+  }
+  return path.startsWith(APPROVAL_PREFIX) ? "/approve" : "unknown";
 }
 
 export function createHttpServer(options: HttpServerOptions): Server {
@@ -124,6 +131,11 @@ export function createHttpServer(options: HttpServerOptions): Server {
       serveHealth(request, response);
     } else if (path === "/mcp") {
       serveMcp(request, response).catch(fail);
+    } else if (route === "/approve" && options.approvals !== undefined) {
+      // A form from another site could otherwise try passwords in the owner's browser.
+      if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
+        options.approvals(path.slice(APPROVAL_PREFIX.length), request, response).catch(fail);
+      }
     } else if (route === "/media" && options.media !== undefined) {
       if (hasValidHost(request, response)) {
         options.media(path.slice(MEDIA_PREFIX.length), request, response).catch(fail);

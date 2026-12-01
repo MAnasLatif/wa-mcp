@@ -118,6 +118,10 @@ describe("account tools", () => {
       ["wa_forward_message", false, false],
       ["wa_star_message", false, false],
       ["wa_update_chat", false, false],
+      ["wa_delete_message", false, true],
+      ["wa_send_to_new_chat", false, false],
+      ["wa_send_to_many", false, false],
+      ["wa_get_approval", true, false],
     ]);
   });
 
@@ -125,9 +129,9 @@ describe("account tools", () => {
     const { tools } = await client.listTools();
 
     const acting = tools.filter(
-      ({ name }) => !["wa_list_accounts", "wa_add_account"].includes(name),
+      ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(18);
+    expect(acting).toHaveLength(21);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

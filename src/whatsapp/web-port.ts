@@ -44,6 +44,7 @@ export interface WebMessage {
   readonly pollOptions?: ReadonlyArray<string | { readonly name: string }>;
   downloadMediaStream?(options: { chunkSize: number }): Promise<WebMediaStream | undefined>;
   react?(reaction: string): Promise<void>;
+  delete?(everyone?: boolean): Promise<void>;
   edit?(content: string): Promise<unknown>;
   forward?(chatId: string): Promise<void>;
   star?(): Promise<void>;
@@ -311,6 +312,15 @@ export class WebPort implements WhatsAppPort {
         ),
     );
     return { id: sent.id._serialized, sentAt: isoDate(sent.timestamp) ?? new Date().toISOString() };
+  }
+
+  async getMessage(messageId: string): Promise<MessageView> {
+    return toMessageView(await this.#message(messageId));
+  }
+
+  async deleteMessage(messageId: string, forEveryone: boolean): Promise<void> {
+    const message = await this.#message(messageId);
+    await this.#within(this.#need(message.delete?.bind(message), "delete")(forEveryone));
   }
 
   async react(messageId: string, emoji: string): Promise<void> {
