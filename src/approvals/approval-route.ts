@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { readSmallBody } from "../server/form.js";
 import { PAGE_HEADERS } from "../server/html-page.js";
 import { approvalForm, approvalResult, notFoundPage, unavailablePage } from "./approval-page.js";
 import type { ApprovalStore } from "./approval-store.js";
@@ -19,20 +20,8 @@ function send(response: ServerResponse, status: number, html: string): void {
 
 /** Reads a small form, and rejects a body that is larger. */
 async function readForm(request: IncomingMessage): Promise<URLSearchParams | undefined> {
-  const declared = Number(request.headers["content-length"] ?? "0");
-  if (declared > MAX_FORM_BYTES) {
-    return undefined;
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_FORM_BYTES) {
-      return undefined;
-    }
-    chunks.push(chunk as Buffer);
-  }
-  return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+  const body = await readSmallBody(request, MAX_FORM_BYTES);
+  return body === undefined ? undefined : new URLSearchParams(body);
 }
 
 /** Serves the page on which the owner approves or declines one action. */

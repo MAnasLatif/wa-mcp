@@ -60,17 +60,43 @@ export type ApproveOutcome =
   | { readonly kind: "not_waiting"; readonly state: ApprovalState }
   | { readonly kind: "unavailable" };
 
-/** Compares a password with the owner's, without revealing anything through its timing. */
+export type PasswordCheck = "match" | "wrong" | "locked";
+
+/**
+ * Compares a password with the owner's, without revealing anything through its timing. Too many
+ * wrong passwords on any page lock every use of the password until the window passes.
+ */
 export class OwnerPassword {
   readonly #salt = randomBytes(16);
   readonly #hash: Buffer;
+  readonly #now: () => number;
+  #failures: number[] = [];
 
-  constructor(password: string) {
+  constructor(password: string, now: () => number = Date.now) {
     this.#hash = this.#derive(password);
+    this.#now = now;
   }
 
   matches(candidate: string): boolean {
     return timingSafeEqual(this.#derive(candidate), this.#hash);
+  }
+
+  /** Checks a password that someone typed, and counts it when it is wrong. */
+  check(candidate: string): PasswordCheck {
+    if (this.isLockedOut()) {
+      return "locked";
+    }
+    if (this.matches(candidate)) {
+      return "match";
+    }
+    this.#failures.push(this.#now());
+    return "wrong";
+  }
+
+  isLockedOut(): boolean {
+    const since = this.#now() - ATTEMPT_WINDOW_MS;
+    this.#failures = this.#failures.filter((at) => at > since);
+    return this.#failures.length >= ATTEMPTS_PER_WINDOW;
   }
 
   #derive(value: string): Buffer {
@@ -88,8 +114,6 @@ export class ApprovalStore {
   readonly #byToken = new Map<string, string>();
   readonly #password: OwnerPassword | undefined;
   readonly #now: () => number;
-  #failures: number[] = [];
-
   constructor(password: OwnerPassword | undefined, now: () => number = Date.now) {
     this.#password = password;
     this.#now = now;
@@ -155,12 +179,12 @@ export class ApprovalStore {
     if (request.state !== "waiting_for_owner") {
       return { kind: "not_waiting", state: request.state };
     }
-    if (this.#isLockedOut()) {
+    const check = this.#password.check(password);
+    if (check === "locked") {
       return { kind: "not_waiting", state: "locked" };
     }
-    if (!this.#password.matches(password)) {
+    if (check === "wrong") {
       request.attempts += 1;
-      this.#failures.push(this.#now());
       if (request.attempts >= ATTEMPTS_PER_REQUEST) {
         request.state = "locked";
         return { kind: "not_waiting", state: "locked" };
@@ -195,13 +219,6 @@ export class ApprovalStore {
       this.#statusOf(request);
     }
     return request;
-  }
-
-  /** Too many wrong passwords anywhere lock every approval until the window passes. */
-  #isLockedOut(): boolean {
-    const since = this.#now() - ATTEMPT_WINDOW_MS;
-    this.#failures = this.#failures.filter((at) => at > since);
-    return this.#failures.length >= ATTEMPTS_PER_WINDOW;
   }
 
   #statusOf(request: Request): ApprovalStatus {
