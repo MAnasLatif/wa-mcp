@@ -6,8 +6,8 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 
 ## Start the server (implemented)
 
-1. The owner copies `.env.example` to `.env` and fills it in.
-2. The owner runs `docker compose up --detach --build`. The server runs only in its Docker image.
+1. On a server with Docker and a domain, the owner downloads `compose.yaml` and `.env.example` from the latest release, as `compose.yaml` and `.env`, and fills in `.env`.
+2. The owner runs `docker compose up --detach`. Compose pulls the published image and Caddy, and Caddy gets the certificate. The server runs only in its Docker image. A developer builds from the source with `compose.dev.yaml` instead.
 3. The server starts, or lists every problem by variable name and ends with exit code 1.
 4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 

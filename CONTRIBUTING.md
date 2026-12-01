@@ -14,7 +14,7 @@ Never put secrets, phone numbers, message content or session files in an issue, 
 
 ## Set up
 
-Follow the setup steps in the [README](README.md#setup). `pnpm install` also installs the Git hooks.
+Follow the setup steps in the [README](README.md#develop). `pnpm install` also installs the Git hooks.
 
 ## Make a change
 
