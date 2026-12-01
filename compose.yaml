@@ -1,5 +1,6 @@
 # Runs the published image on a server, with HTTPS. It needs no source code: download this
-# file and env.example, as .env, from the latest release, as the README describes, then start it:
+# file, chromium-seccomp.json and env.example, as .env, from the latest release, as the README
+# describes, then start it:
 #   docker compose up --detach
 #
 # Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its
@@ -23,7 +24,9 @@ services:
     # Hosts give containers no swap. With swap allowed, a test passes that fails there.
     memswap_limit: ${MEMORY:-1536m}
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    # Docker's default seccomp profile, plus the three calls that Chromium's own sandbox needs,
+    # so that each page runs isolated. The file comes with every release.
+    security_opt: [no-new-privileges:true, seccomp=chromium-seccomp.json]
     stop_grace_period: 10s
     restart: unless-stopped
 

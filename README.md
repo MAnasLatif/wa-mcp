@@ -22,7 +22,7 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 
 Every release publishes the image `ghcr.io/manaslatif/wa-mcp` on the GitHub Container Registry, for `linux/amd64` and `linux/arm64`. It is public, so no sign-in is needed. Its tags are the version, such as `0.1.0`, the minor version, such as `0.1`, and `latest`.
 
-This guide runs it on any Linux server with Docker, in about 15 minutes. You need only two files, `compose.yaml` and `.env`: no source code, no Node.js and no browser. You also need a domain or subdomain that you can point at the server, and a phone with WhatsApp for each account.
+This guide runs it on any Linux server with Docker, in about 15 minutes. You need only three files, `compose.yaml`, `chromium-seccomp.json` and `.env`: no source code, no Node.js and no browser. You also need a domain or subdomain that you can point at the server, and a phone with WhatsApp for each account.
 
 ### 1. Choose a server
 
@@ -60,23 +60,25 @@ To run `docker` without `sudo`, follow Docker's [post-installation steps](https:
 
 ### 5. Get the files
 
-Make a folder and download the Compose file and the example settings of the latest release:
+Make a folder and download the files of the latest release:
 
 ```bash
 mkdir -p ~/wa-mcp && cd ~/wa-mcp
 curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/compose.yaml
+curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/chromium-seccomp.json
 curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/env.example
 chmod 600 .env
 ```
 
-For a fixed version, replace `latest/download` with `download/v0.1.0`. You can also create `compose.yaml` yourself with this content:
+`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.1.0`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
 
 <details>
 <summary><code>compose.yaml</code></summary>
 
 ```yaml
 # Runs the published image on a server, with HTTPS. It needs no source code: download this
-# file and env.example, as .env, from the latest release, as the README describes, then start it:
+# file, chromium-seccomp.json and env.example, as .env, from the latest release, as the README
+# describes, then start it:
 #   docker compose up --detach
 #
 # Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its
@@ -100,7 +102,9 @@ services:
     # Hosts give containers no swap. With swap allowed, a test passes that fails there.
     memswap_limit: ${MEMORY:-1536m}
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    # Docker's default seccomp profile, plus the three calls that Chromium's own sandbox needs,
+    # so that each page runs isolated. The file comes with every release.
+    security_opt: [no-new-privileges:true, seccomp=chromium-seccomp.json]
     stop_grace_period: 10s
     restart: unless-stopped
 
@@ -226,7 +230,7 @@ Run these in the folder with `compose.yaml`.
 | Stop | `docker compose down` |
 | Remove old images after an update | `docker image prune --force` |
 
-**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml` or `env.example` changed. Then download `compose.yaml` again, and add any new setting to your `.env`; never overwrite `.env`.
+**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml`, `chromium-seccomp.json` or `env.example` changed. Then download the first two again, and add any new setting to your `.env`; never overwrite `.env`.
 
 **Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1` follows the fixes of 0.1. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
 
@@ -259,6 +263,8 @@ First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the
 | Accounts disconnect, or `docker compose ps` shows the exit code 137 | The server ran out of memory. Raise `MEMORY`, or use a larger server |
 | Approvals are refused | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
 | An account shows `signed_out` | It was removed under **Linked devices** on the phone, or the phone was offline for too long. Connect it again and scan a new QR code |
+| `docker compose up` says that it cannot read `chromium-seccomp.json` | Download it into the folder with `compose.yaml`, as in step 5 |
+| The log has the warning `browser.sandbox` | The host does not let the browser create its sandbox, such as a host that limits user namespaces. The server still works, with each page less isolated. Check that `chromium-seccomp.json` is the one of your release |
 | `docker compose pull` says `denied` | An old sign-in to `ghcr.io` is used. Run `docker logout ghcr.io`; the image needs none |
 
 ### Remove
@@ -400,6 +406,7 @@ src/
   startup.ts           Starts and stops the server
   main.ts              Entry point
 compose.yaml           Runs the published image on a server, with HTTPS
+chromium-seccomp.json  Docker's default seccomp profile, plus what Chromium's sandbox needs
 compose.dev.yaml       Builds from the source, for development on this computer
 compose.tunnel.yaml    Builds from the source, for a test with Claude through a tunnel
 ```
