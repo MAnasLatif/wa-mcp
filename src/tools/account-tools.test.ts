@@ -110,6 +110,7 @@ describe("account tools", () => {
       ["wa_list_contacts", true, false],
       ["wa_get_contact", true, false],
       ["wa_find_number", true, false],
+      ["wa_get_media", true, false],
     ]);
   });
 
@@ -119,7 +120,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account"].includes(name),
     );
-    expect(acting).toHaveLength(10);
+    expect(acting).toHaveLength(11);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

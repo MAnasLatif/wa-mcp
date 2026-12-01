@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, and reading chats, messages and contacts. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, and delivering files. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -39,7 +39,7 @@ flowchart LR
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting and reading |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
-| Media | Short-lived links and unmodified inline content | Planned |
+| Media | Short-lived links and unmodified inline content | Implemented |
 | Temporary pages | QR codes, pairing codes and approvals | Planned |
 
 Dependencies point one way: tools, then policy, then accounts, then storage. Tools never reach WhatsApp directly, so no tool can skip permissions or confirmation.
@@ -81,6 +81,17 @@ Tools reach WhatsApp only through `AccountManager.port(id)`, which returns the `
 - The library cannot read the about text with current WhatsApp Web, so `about` is null then.
 
 Measured with one real account: listing 96 chats took 0.4 to 0.8 seconds, a group with its members 0.3 seconds, and 1,012 contacts 0.3 seconds.
+
+## Files
+
+`wa_get_media` returns the file of a message exactly as WhatsApp delivered it. The port reads it with whatsapp-web.js `downloadMediaStream` in chunks of 1 MB, because large messages from the browser crashed its tab before.
+
+- Files of at most 4 MB also come inline: JPEG, PNG, GIF and WebP as image content, every other file as an embedded resource. Larger files are not read at all.
+- Every file also gets a link, `PUBLIC_URL/media/<token>`, that works for 15 minutes. The token is 32 random bytes, names one message of one account, and is never logged. At most 1,000 links are kept.
+- A link is served only on the public host, with GET or HEAD. The file streams to the browser, and a download stops when no chunk arrives for 60 seconds.
+- The browser always downloads the file: `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing CSP. Only types that a browser shows without running anything keep their type; HTML, SVG and every other type become `application/octet-stream`. The sender's file name loses control characters, path separators and leading dots, and is cut at 120 characters.
+
+WhatsApp removes files from its servers after some weeks. With a real account, voice notes and stickers 27 to 41 days old could not be downloaded by either method of the library; the tool then says that WhatsApp no longer has the file.
 
 ## Dependencies
 

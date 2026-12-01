@@ -1,3 +1,5 @@
+import type { Readable } from "node:stream";
+
 /**
  * What the tools can do with one connected account, in plain data. Only `src/whatsapp`
  * implements it, so no tool depends on whatsapp-web.js.
@@ -71,6 +73,18 @@ export interface ContactDetails extends ContactView {
   readonly about: string | null;
 }
 
+/** A file of a message, read in chunks so that a large file never fills the memory. */
+export interface MediaFile {
+  /** The type that the sender's app declared. */
+  readonly mimeType: string;
+  /** The name that the sender gave, if any. Untrusted. */
+  readonly fileName: string | null;
+  /** The size in bytes, if WhatsApp knows it. */
+  readonly size: number | null;
+  /** The bytes exactly as WhatsApp delivered them. */
+  readonly stream: Readable;
+}
+
 export interface WhatsAppPort {
   listChats(): Promise<readonly ChatSummary[]>;
   /** @throws {NotFoundError} when the chat does not exist */
@@ -86,4 +100,11 @@ export interface WhatsAppPort {
   getContact(contactId: string): Promise<ContactDetails>;
   /** Returns the WhatsApp ID of a phone number, or null when it has no WhatsApp. */
   findNumber(phoneNumber: string): Promise<string | null>;
+  /**
+   * Opens the file of a message.
+   *
+   * @throws {NotFoundError} when the message does not exist
+   * @throws {AccountError} when the message has no file, or WhatsApp no longer has it
+   */
+  openMedia(messageId: string): Promise<MediaFile>;
 }

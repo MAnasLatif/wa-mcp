@@ -1,10 +1,12 @@
-import { NotFoundError } from "../accounts/errors.js";
+import { Readable } from "node:stream";
+import { AccountError, NotFoundError } from "../accounts/errors.js";
 import type { SessionEvents, WhatsAppSession } from "../accounts/session.js";
 import type {
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
+  MediaFile,
   MessageView,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
@@ -16,6 +18,10 @@ export class FakePort implements WhatsAppPort {
   messages = new Map<string, MessageView[]>();
   contacts: ContactDetails[] = [];
   numbers = new Map<string, string>();
+  /** Files by message ID. */
+  files = new Map<string, { mimeType: string; fileName: string | null; bytes: Buffer }>();
+  /** How many files were opened. */
+  opened = 0;
   /** The last options that searchMessages received. */
   lastSearch: { query: string; chatId?: string; page: number; limit: number } | undefined;
 
@@ -62,6 +68,28 @@ export class FakePort implements WhatsAppPort {
 
   async findNumber(phoneNumber: string): Promise<string | null> {
     return this.numbers.get(phoneNumber) ?? null;
+  }
+
+  async openMedia(messageId: string): Promise<MediaFile> {
+    const file = this.files.get(messageId);
+    if (file === undefined) {
+      if (messageId.includes("nofile")) {
+        throw new AccountError("This message has no file.");
+      }
+      throw new NotFoundError("WhatsApp Web has no message with this ID for this account.");
+    }
+    this.opened += 1;
+    // Several chunks, as whatsapp-web.js delivers them.
+    const chunks = [];
+    for (let start = 0; start < file.bytes.length; start += 1000) {
+      chunks.push(file.bytes.subarray(start, start + 1000));
+    }
+    return {
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+      size: file.bytes.length,
+      stream: Readable.from(chunks),
+    };
   }
 }
 

@@ -1,9 +1,11 @@
+import type { Readable } from "node:stream";
 import { AccountError, NotFoundError } from "../accounts/errors.js";
 import type {
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
+  MediaFile,
   MessageView,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
@@ -36,6 +38,14 @@ export interface WebMessage {
   };
   readonly pollName?: string;
   readonly pollOptions?: ReadonlyArray<string | { readonly name: string }>;
+  downloadMediaStream?(options: { chunkSize: number }): Promise<WebMediaStream | undefined>;
+}
+
+export interface WebMediaStream {
+  readonly stream: Readable;
+  readonly mimetype?: string | undefined;
+  readonly filename?: string | null | undefined;
+  readonly filesize?: number | null | undefined;
 }
 
 export interface WebChat {
@@ -100,7 +110,14 @@ export interface WebReader {
   ): Promise<readonly WebMessage[]>;
   getContactById(contactId: string): Promise<WebContact>;
   getNumberId(phoneNumber: string): Promise<WebId | null>;
+  getMessageById(messageId: string): Promise<WebMessage | null | undefined>;
 }
+
+/**
+ * Each chunk crosses from the browser as base64 in one message. Large messages crashed the tab
+ * of WhatsApp Web before, so the chunks stay small.
+ */
+const MEDIA_CHUNK_BYTES = 1024 * 1024;
 
 /** A call that takes longer is reported, so that a tool never waits forever. */
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -196,6 +213,35 @@ export class WebPort implements WhatsAppPort {
       }
       return null;
     }
+  }
+
+  async openMedia(messageId: string): Promise<MediaFile> {
+    let message: WebMessage | null | undefined;
+    try {
+      message = await this.#within(this.#client.getMessageById(messageId));
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+    }
+    if (!message?.id) {
+      throw new NotFoundError(
+        "WhatsApp Web has no message with this ID for this account. Read the chat to see the IDs.",
+      );
+    }
+    if (!message.hasMedia || message.downloadMediaStream === undefined) {
+      throw new AccountError("This message has no file.");
+    }
+    const media = await this.#within(message.downloadMediaStream({ chunkSize: MEDIA_CHUNK_BYTES }));
+    if (media === undefined) {
+      throw new AccountError("WhatsApp no longer has this file. Ask the sender to send it again.");
+    }
+    return {
+      mimeType: media.mimetype || "application/octet-stream",
+      fileName: media.filename || null,
+      size: typeof media.filesize === "number" ? media.filesize : null,
+      stream: media.stream,
+    };
   }
 
   /** whatsapp-web.js fails in different ways for an unknown chat, so every failure is reported alike. */

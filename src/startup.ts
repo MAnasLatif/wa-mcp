@@ -3,11 +3,14 @@ import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
 import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
+import { MediaLinks } from "./media/media-links.js";
+import { createMediaHandler } from "./media/media-route.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
+import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
@@ -87,8 +90,13 @@ export async function start(
     options.lockTimings,
   );
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger);
+  const mediaLinks = new MediaLinks();
   const handler = createMcpRequestHandler(
-    [registerAccountTools(accounts, logger), registerReadTools(accounts, logger)],
+    [
+      registerAccountTools(accounts, logger),
+      registerReadTools(accounts, logger),
+      registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
+    ],
     logger,
   );
   const server = createHttpServer({
@@ -97,6 +105,7 @@ export async function start(
     allowLocal: configuration.environment === "development",
     handler,
     logger,
+    media: createMediaHandler(mediaLinks, accounts, logger),
   });
 
   try {

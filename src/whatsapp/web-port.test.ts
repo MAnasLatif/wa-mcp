@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { NotFoundError } from "../accounts/errors.js";
 import {
@@ -76,6 +77,7 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     pupPage: { evaluate: vi.fn(async () => [pageContact()]) as WebPage["evaluate"] },
     getContactById: vi.fn(async () => webContact()),
     getNumberId: vi.fn(async () => id("923001234567@c.us")),
+    getMessageById: vi.fn(async () => null),
     ...overrides,
   };
 }
@@ -345,6 +347,72 @@ describe("WebPort", () => {
     const port = new WebPort(reader({ getChatById: async () => webChat({ syncHistory }) }));
 
     await expect(port.readMessages("111@c.us", 50)).resolves.toHaveLength(1);
+  });
+
+  it("opens the file of a message in small chunks, unchanged", async () => {
+    const stream = Readable.from([Buffer.from("abc")]);
+    const downloadMediaStream = vi.fn(async () => ({
+      stream,
+      mimetype: "application/pdf",
+      filename: "a.pdf",
+      filesize: 3,
+    }));
+    const port = new WebPort(
+      reader({
+        getMessageById: async () => webMessage({ hasMedia: true, downloadMediaStream }),
+      }),
+    );
+
+    expect(await port.openMedia("false_1@c.us_A")).toEqual({
+      mimeType: "application/pdf",
+      fileName: "a.pdf",
+      size: 3,
+      stream,
+    });
+    expect(downloadMediaStream).toHaveBeenCalledWith({ chunkSize: 1024 * 1024 });
+  });
+
+  it("fills in what WhatsApp does not say about a file", async () => {
+    const port = new WebPort(
+      reader({
+        getMessageById: async () =>
+          webMessage({
+            hasMedia: true,
+            downloadMediaStream: async () => ({
+              stream: Readable.from([]),
+              mimetype: "",
+              filename: null,
+            }),
+          }),
+      }),
+    );
+
+    expect(await port.openMedia("false_1@c.us_A")).toMatchObject({
+      mimeType: "application/octet-stream",
+      fileName: null,
+      size: null,
+    });
+  });
+
+  it.each([
+    ["an unknown message", async () => null, NotFoundError],
+    ["a failed lookup", async () => Promise.reject(new Error("x")), NotFoundError],
+    ["a message without a file", async () => webMessage(), "no file"],
+    [
+      "a file that WhatsApp no longer has",
+      async () => webMessage({ hasMedia: true, downloadMediaStream: async () => undefined }),
+      "no longer has",
+    ],
+  ])("explains %s", async (_case, getMessageById, expected) => {
+    const port = new WebPort(reader({ getMessageById }));
+
+    await expect(port.openMedia("false_1@c.us_A")).rejects.toThrow(expected as never);
+  });
+
+  it("gives up on a file lookup that does not answer", async () => {
+    const port = new WebPort(reader({ getMessageById: () => new Promise(() => undefined) }), 20);
+
+    await expect(port.openMedia("false_1@c.us_A")).rejects.toThrow("did not answer in time");
   });
 });
 
