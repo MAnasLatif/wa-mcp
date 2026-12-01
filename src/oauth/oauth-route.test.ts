@@ -373,6 +373,12 @@ describe("OAuth", () => {
     expect(policy).toContain("frame-ancestors 'none'");
     const wide = await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write" }));
     expect(await wide.text()).toMatch(/value="write" checked/);
+    // Managing is never chosen for the owner, also when the client asks for it.
+    const managing = await (
+      await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write wa.manage" }))
+    ).text();
+    expect(managing).not.toMatch(/name="manage" value="yes" checked/);
+    expect(managing).toContain("This app asks for it.");
   });
 
   it("sends a denial back without a password, and forgets the request", async () => {
@@ -621,11 +627,20 @@ describe("OAuth", () => {
     expect((await call(manager, "wa_list_clients")).data["clients"]).toContainEqual(
       expect.objectContaining({
         client_id: id,
+        returns_to: "127.0.0.1:9",
         accounts: [work],
         may_send_and_change: true,
         may_manage: false,
       }),
     );
+    const listed = (await call(manager, "wa_list_clients")).data["clients"] as Array<
+      Record<string, string>
+    >;
+    const entry = listed.find((client) => client["client_id"] === id);
+    expect(Date.parse(entry?.["ends_if_unused_at"] ?? "")).toBeGreaterThan(
+      Date.parse(entry?.["last_renewed_at"] ?? ""),
+    );
+    expect(entry?.["last_renewed_at"]).toBe(entry?.["approved_at"]);
     expect((await call(manager, "wa_revoke_client", { client_id: id })).data["status"]).toBe(
       "revoked",
     );

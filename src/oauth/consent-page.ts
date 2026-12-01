@@ -27,8 +27,9 @@ function choice(
 }
 
 /**
- * The page on which the owner decides what a client may do. The choices start with no account,
- * so that nothing is shared by pressing Enter.
+ * The page on which the owner decides what a client may do. The choices start with no account
+ * and without managing, also when the client asks for it, so that nothing is shared and no
+ * extra power is given by pressing Enter (#91).
  */
 export function consentPage(view: ConsentView, message?: string): string {
   const notice =
@@ -50,7 +51,10 @@ ${accounts}${choice("checkbox", "account", "all", "All accounts, also those adde
 <fieldset><legend>What it may do</legend>
 ${choice("radio", "level", "read", "Read chats, contacts and files", !view.wantsWrite)}
 ${choice("radio", "level", "write", "Read, send and change. Risky actions still need your approval each time", view.wantsWrite)}
-${choice("checkbox", "manage", "yes", "Manage: add, connect and remove accounts, and manage clients", view.wantsManage)}</fieldset>
+</fieldset>
+<fieldset><legend>Extra power (optional)</legend>
+${choice("checkbox", "manage", "yes", "Manage: add, sign in and remove WhatsApp accounts, manage webhooks, and disconnect other clients", false)}
+<p class="hint">${view.wantsManage ? "This app asks for it. " : ""}Allow it only for an app that you fully trust; most apps need only reading or sending.</p></fieldset>
 <fieldset><legend>Account that it reads when it names none</legend>
 <select name="default_account" aria-label="Default account for reading"><option value="">None</option>${options}</select></fieldset>
 <label for="password">Owner password</label>

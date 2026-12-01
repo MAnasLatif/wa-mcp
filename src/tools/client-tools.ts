@@ -8,6 +8,12 @@ import type { ToolRegistration } from "../server/mcp-server.js";
 import { accountId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
+/** Where a client returns after sign-in, which tells apart clients of the same name. */
+function returnHost(redirectUris: readonly string[]): string | null {
+  const first = redirectUris[0];
+  return first !== undefined && URL.canParse(first) ? new URL(first).host : null;
+}
+
 /** The client's own default account, and the clients that the owner connected. */
 export function registerClientTools(
   manager: AccountManager,
@@ -48,21 +54,24 @@ export function registerClientTools(
       {
         title: "List connected clients",
         description:
-          "Lists the clients that the owner connected with OAuth, and what each may do. Clients choose their own names.",
+          "Lists the clients that the owner connected with OAuth, newest first, with what each may do, when it was approved, when it last renewed its sign-in, and where it returns after sign-in. Clients choose their own names, and logging out in a client may leave its permission here: several entries with one name are separate permissions. Keep the one the owner uses, usually the newest or the one renewed last, and end the others with wa_revoke_client.",
         inputSchema: z.strictObject({}),
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
       () =>
         runTool("wa_list_clients", logger, () =>
           jsonResult({
-            clients: store.approvedClients().map(({ id, name, grant, approvedAt }) => ({
-              client_id: id,
-              name,
-              approved_at: new Date(approvedAt).toISOString(),
-              accounts: grant.accounts === "all" ? "all" : [...grant.accounts],
-              may_send_and_change: grant.level === "write",
-              may_manage: grant.manage,
-              default_account_id: grant.defaultAccount,
+            clients: store.approvedClients().map((client) => ({
+              client_id: client.id,
+              name: client.name,
+              returns_to: returnHost(client.redirectUris),
+              approved_at: new Date(client.approvedAt).toISOString(),
+              last_renewed_at: new Date(client.lastRenewedAt).toISOString(),
+              ends_if_unused_at: new Date(client.endsIfUnusedAt).toISOString(),
+              accounts: client.grant.accounts === "all" ? "all" : [...client.grant.accounts],
+              may_send_and_change: client.grant.level === "write",
+              may_manage: client.grant.manage,
+              default_account_id: client.grant.defaultAccount,
             })),
           }),
         ),

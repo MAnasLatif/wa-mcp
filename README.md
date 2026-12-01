@@ -279,7 +279,15 @@ With the access token instead, add `bearer_token_env_var = "WA_MCP_TOKEN"` and s
 
 Claude Desktop with the access token, and Claude Code and Codex with OAuth, were tried with this server; ChatGPT not yet ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)). The steps for the others come from their own guides.
 
-To see or disconnect the clients that you allowed, ask a client that may manage: *"List my connected clients"*.
+On the page where you allow a client, choose only what it needs: reading, or reading and sending. **Manage** is never chosen for you; give it only to a client that you fully trust.
+
+#### Disconnect a client
+
+Logging out in a client may not end its permission on your server: some clients, such as Codex, keep it and ask for a new one at the next login. A permission ends only when you revoke it, or after 30 days without use.
+
+1. Ask a client that may manage: *"List my connected clients"*. It calls `wa_list_clients`, which shows each client's name, where it returns after sign-in, when you allowed it, and when it last renewed its sign-in.
+2. Several entries with the same name are separate permissions. The one in use is usually the newest, or the one renewed last.
+3. Ask: *"Disconnect the other Codex entries"*. The client calls `wa_revoke_client`, which ends each permission at once.
 
 ### 10. Connect WhatsApp
 
@@ -443,7 +451,7 @@ The server has 76 tools, in eight groups. Open a group to see its tools.
 | `wa_rename_account` | Renames an account |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
 | `wa_remove_account` | Asks the owner to approve signing an account out and deleting it |
-| `wa_list_clients` | Lists the clients connected with OAuth, and what each may do |
+| `wa_list_clients` | Lists the clients connected with OAuth, what each may do, and when each was allowed and last used |
 | `wa_revoke_client` | Disconnects a client at once |
 
 </details>

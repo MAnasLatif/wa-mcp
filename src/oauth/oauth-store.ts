@@ -185,9 +185,17 @@ export class OAuthStore {
     );
   }
 
-  /** The clients that the owner approved, newest first. */
+  /**
+   * The clients that the owner approved, newest first, with when each last renewed its sign-in
+   * and when its permission ends unless it is used again.
+   */
   approvedClients(): ReadonlyArray<
-    RegisteredClient & { readonly grant: ClientGrant; readonly approvedAt: number }
+    RegisteredClient & {
+      readonly grant: ClientGrant;
+      readonly approvedAt: number;
+      readonly lastRenewedAt: number;
+      readonly endsIfUnusedAt: number;
+    }
   > {
     return [...this.#grants.values()]
       .sort((left, right) => right.createdAt - left.createdAt)
@@ -195,7 +203,16 @@ export class OAuthStore {
         const client = this.#clients.get(grant.clientId);
         return client === undefined
           ? []
-          : [{ ...client, grant: grantOf(grant), approvedAt: grant.createdAt }];
+          : [
+              {
+                ...client,
+                grant: grantOf(grant),
+                approvedAt: grant.createdAt,
+                // Each renewal sets a new end, so the end tells when the last renewal was.
+                lastRenewedAt: grant.refreshExpiresAt - REFRESH_TOKEN_LIFETIME_MS,
+                endsIfUnusedAt: grant.refreshExpiresAt,
+              },
+            ];
       });
   }
 
