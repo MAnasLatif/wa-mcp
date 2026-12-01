@@ -20,6 +20,7 @@ const configuration: UserConfig = {
         "srs",
         "storage",
         "tools",
+        "webhooks",
       ],
     ],
     "references-empty": [2, "never"],
