@@ -1,18 +1,19 @@
-# Runs the server with its sessions on the volume "sessions". Plan about 700 MB for each
-# connected account, so MEMORY allows two accounts by default. Raise it for more.
+# Runs the published image on a server, with HTTPS. It needs no source code: download this
+# file and .env.example from the latest release, as the README describes, then start it:
+#   docker compose up --detach
 #
-# On a server, start it with the profile "https": Caddy then answers on ports 80 and 443 at
-# the host of PUBLIC_URL, and gets and renews its certificate by itself.
-#   docker compose --profile https up --detach --build
+# Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its
+# certificate by itself. The accounts live in the volume "sessions". Plan about 700 MB for
+# each connected account, so MEMORY allows two accounts by default. Raise it for more.
 #
-# Only to test on a computer without open ports, use the profile "tunnel" instead: cloudflared
-# publishes the server at the hostname of a Cloudflare Tunnel, whose token is TUNNEL_TOKEN.
-#   docker compose --profile tunnel up --detach --build
+# The other Compose files build the image from the source instead:
+#   compose.dev.yaml      development on this computer, at http://localhost:3000
+#   compose.tunnel.yaml   a test on this computer with Claude, through a Cloudflare Tunnel
 services:
   wa-mcp:
-    build: .
-    # The published image, such as ghcr.io/manaslatif/wa-mcp:latest, runs with --no-build.
-    image: ${IMAGE:-wa-mcp:local}
+    # The latest release by default. Pin a version with IMAGE, such as
+    # ghcr.io/manaslatif/wa-mcp:0.1.0.
+    image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
     env_file: .env
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
@@ -26,9 +27,8 @@ services:
     stop_grace_period: 10s
     restart: unless-stopped
 
-  https:
+  caddy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    profiles: [https]
     env_file: .env
     # The address comes from PUBLIC_URL. Caddy keeps the Host header, which the server checks.
     command:
@@ -45,21 +45,6 @@ services:
     depends_on:
       wa-mcp:
         condition: service_healthy
-    security_opt: [no-new-privileges:true]
-    restart: unless-stopped
-
-  tunnel:
-    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
-    profiles: [tunnel]
-    # Only the tunnel token is passed, from .env, and never as a command argument.
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-      TUNNEL_URL: http://wa-mcp:${PORT:-3000}
-    command: [tunnel, --no-autoupdate, run]
-    depends_on:
-      wa-mcp:
-        condition: service_healthy
-    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
