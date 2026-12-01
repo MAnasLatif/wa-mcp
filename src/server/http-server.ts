@@ -7,6 +7,7 @@ import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
 import { isOAuthPath, type OAuthHandler, RESOURCE_METADATA_PATH } from "../oauth/oauth-route.js";
 import type { SignInHandler } from "../sign-in/sign-in-route.js";
+import type { SetupHandler } from "../webhooks/setup-route.js";
 import { createAuthenticator } from "./access.js";
 import { MAX_REQUEST_BYTES } from "./mcp-server.js";
 
@@ -30,6 +31,8 @@ export interface HttpServerOptions {
   readonly approvals?: ApprovalHandler;
   /** Serves sign-in pages at /sign-in/<token>. */
   readonly signIn?: SignInHandler;
+  /** Serves the pages that add and change webhooks at /webhooks/<token>. */
+  readonly webhooks?: SetupHandler;
 }
 
 function sendJson(
@@ -61,6 +64,7 @@ function pathOf(request: IncomingMessage): string {
 const MEDIA_PREFIX = "/media/";
 const APPROVAL_PREFIX = "/approve/";
 const SIGN_IN_PREFIX = "/sign-in/";
+const WEBHOOK_PREFIX = "/webhooks/";
 
 /** Names a route for the log. A path that is not known could contain anything, such as a token. */
 function routeOf(path: string): string {
@@ -75,6 +79,9 @@ function routeOf(path: string): string {
   }
   if (path.startsWith(SIGN_IN_PREFIX)) {
     return "/sign-in";
+  }
+  if (path.startsWith(WEBHOOK_PREFIX)) {
+    return "/webhooks";
   }
   return path.startsWith(APPROVAL_PREFIX) ? "/approve" : "unknown";
 }
@@ -159,6 +166,11 @@ export function createHttpServer(options: HttpServerOptions): Server {
       // A form from another site could otherwise try passwords in the owner's browser.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.approvals(path.slice(APPROVAL_PREFIX.length), request, response).catch(fail);
+      }
+    } else if (route === "/webhooks" && options.webhooks !== undefined) {
+      // Like approvals: the form takes the owner's password, so it must come from this page.
+      if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
+        options.webhooks(path.slice(WEBHOOK_PREFIX.length), request, response).catch(fail);
       }
     } else if (route === "/oauth" && options.oauth !== undefined) {
       // Clients call the other endpoints from their own servers and pages. Only the form with

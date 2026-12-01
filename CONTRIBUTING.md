@@ -37,7 +37,7 @@ Refs: #12
 ```
 
 - **Types:** `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`
-- **Scopes:** `accounts`, `auth`, `ci`, `config`, `deploy`, `deps`, `docs`, `media`, `repo`, `srs`, `storage`, `tools`
+- **Scopes:** `accounts`, `auth`, `ci`, `config`, `deploy`, `deps`, `docs`, `media`, `repo`, `srs`, `storage`, `tools`, `webhooks`
 
 Make one logical change per commit, and leave the project working after each one.
 

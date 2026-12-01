@@ -55,6 +55,19 @@ describe("tool guard", () => {
     expect(allowed.sort()).toEqual(READING_TOOLS);
   });
 
+  // A webhook sends an account's messages out of the server, so even a client that may send
+  // and change cannot see one without managing.
+  it("keeps every webhook tool for clients that manage", () => {
+    const writer = { ...READER, level: "write" } as const;
+    const webhookTools = tools.filter(({ name }) => name.includes("webhook"));
+
+    expect(webhookTools).toHaveLength(7);
+    for (const { name, annotations } of webhookTools) {
+      const kind = toolKind(name, annotations["readOnlyHint"] === true);
+      expect([name, kind, mayUseTool(writer, kind)]).toEqual([name, "manage", false]);
+    }
+  });
+
   it("counts a tool that nobody marked as a change", () => {
     expect(toolKind("wa_new_tool", false)).toBe("write");
     expect(mayUseTool(READER, "write")).toBe(false);

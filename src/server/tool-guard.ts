@@ -22,6 +22,14 @@ const MANAGE = new Set([
   "wa_request_pairing_code",
   "wa_list_clients",
   "wa_revoke_client",
+  // Webhooks send an account's messages out of the server, so only managing clients see them.
+  "wa_get_webhook_setup_link",
+  "wa_list_webhooks",
+  "wa_list_webhook_deliveries",
+  "wa_set_webhook_chats",
+  "wa_test_webhook",
+  "wa_set_webhook_enabled",
+  "wa_delete_webhook",
 ]);
 
 /** A result can hold what an approved send or removal returned, so it follows sending. */

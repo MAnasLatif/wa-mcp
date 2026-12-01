@@ -122,6 +122,75 @@ describe("AccountManager", () => {
     return id;
   }
 
+  describe("received messages", () => {
+    const received = (body: string) => ({
+      message: {
+        id: `false_1@c.us_${body}`,
+        chatId: "1@c.us",
+        from: "1@c.us",
+        fromMe: false,
+        sentAt: "2026-12-01T10:00:00.000Z",
+        type: "chat",
+        body,
+        hasMedia: false,
+        isForwarded: false,
+        isReply: false,
+      },
+      chatIds: async () => ["1@c.us"],
+    });
+
+    function withListener(listener: (accountId: string, body: string) => void): AccountManager {
+      return new AccountManager(
+        (accountId, events) => {
+          const created = new FakeSession(accountId, events);
+          sessions.push(created);
+          return created;
+        },
+        store,
+        createLogger({
+          write: (line: string) => {
+            logs += line;
+            return true;
+          },
+        }),
+        { onMessage: (accountId, message) => listener(accountId, message.message.body) },
+      );
+    }
+
+    it("passes each message on with its account, only from the current session", async () => {
+      const heard: string[] = [];
+      manager = withListener((accountId, body) => heard.push(`${accountId}:${body}`));
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+      const first = session();
+      first.events.onMessage(received("one"));
+      await manager.disconnect(id);
+      await manager.connect(id);
+      first.events.onMessage(received("late"));
+      session().events.onMessage(received("two"));
+
+      expect(heard).toEqual([`${id}:one`, `${id}:two`]);
+    });
+
+    it("keeps the session working when the listener fails", async () => {
+      manager = withListener(() => {
+        throw new Error("listener");
+      });
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+
+      expect(() => session().events.onMessage(received("one"))).not.toThrow();
+      expect(logs).toContain("account.message_listener_failed");
+    });
+
+    it("ignores messages without a listener", async () => {
+      const id = await connected();
+
+      expect(() => session().events.onMessage(received("one"))).not.toThrow();
+      expect(statusOf(id)?.status).toBe("connected");
+    });
+  });
+
   describe("adding", () => {
     it("gives every account its own identifier and leaves it disconnected", () => {
       const first = manager.add("Personal");

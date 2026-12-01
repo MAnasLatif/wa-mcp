@@ -167,6 +167,13 @@ describe("account tools", () => {
       ["wa_post_to_channel", false, false],
       ["wa_delete_status", false, true],
       ["wa_delete_chat", false, true],
+      ["wa_get_webhook_setup_link", true, false],
+      ["wa_list_webhooks", true, false],
+      ["wa_list_webhook_deliveries", true, false],
+      ["wa_set_webhook_chats", false, false],
+      ["wa_test_webhook", false, false],
+      ["wa_set_webhook_enabled", false, false],
+      ["wa_delete_webhook", false, true],
     ]);
   });
 
@@ -180,13 +187,22 @@ describe("account tools", () => {
       "wa_set_default_account",
       "wa_list_clients",
       "wa_revoke_client",
+      // Webhook tools need the manage permission, which covers every account.
+      "wa_list_webhooks",
+      "wa_list_webhook_deliveries",
+      "wa_set_webhook_chats",
+      "wa_test_webhook",
+      "wa_set_webhook_enabled",
+      "wa_delete_webhook",
     ];
+    // Tools for managing that only read still name their account, without a default.
+    const named = ["wa_get_sign_in_code", "wa_get_webhook_setup_link"];
     const acting = tools.filter(({ name }) => !withoutAccount.includes(name));
-    expect(acting).toHaveLength(63);
+    expect(acting).toHaveLength(64);
     for (const { name, inputSchema, annotations } of acting) {
       expect(inputSchema.properties).toHaveProperty("account_id");
       // Only reading may fall back to the client's default account. A sign-in code is not reading.
-      const mayOmit = annotations?.readOnlyHint === true && name !== "wa_get_sign_in_code";
+      const mayOmit = annotations?.readOnlyHint === true && !named.includes(name);
       expect([name, (inputSchema.required ?? []).includes("account_id")]).toEqual([name, !mayOmit]);
     }
   });

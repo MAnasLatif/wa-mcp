@@ -15,9 +15,11 @@ flowchart LR
         access["Access: OAuth and tokens"] --> tools["MCP tools"]
         tools --> policy["Permissions and confirmation"]
         policy --> accounts["Account manager"]
-        pages["Temporary pages: sign-in and approval"] --> policy
+        pages["Temporary pages: sign-in, approval and webhooks"] --> policy
         pages --> accounts
         accounts --> storage["Session storage"]
+        accounts -->|"New messages"| webhooks["Webhook dispatcher"]
+        pages --> webhooks
     end
 
     accounts --> a["Browser, account A"]
@@ -25,6 +27,8 @@ flowchart LR
     a --> whatsapp["WhatsApp Web"]
     b --> whatsapp
     storage --> volume["Data volume of the host"]
+    webhooks --> volume
+    webhooks -->|"Signed HTTPS POST"| endpoint["Owner's endpoint"]
 ```
 
 ## Parts
@@ -34,13 +38,14 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Implemented: OAuth and a static token |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 69 tools |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 76 tools |
 | Permissions and confirmation | The only place that decides whether an action may run | Implemented |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Implemented |
-| Temporary pages | QR codes, pairing codes and approvals | Implemented |
+| Temporary pages | QR codes, pairing codes, approvals and webhook setup | Implemented |
+| Webhooks | Store webhooks in SQLite, match new messages, sign and deliver them | Implemented |
 
 Dependencies point one way: tools, then policy, then accounts, then storage. Tools never reach WhatsApp directly, so no tool can skip permissions or confirmation.
 
@@ -50,7 +55,7 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 
 ## HTTP endpoint
 
-`src/server` serves `/health` and `/mcp`, and the paths `/media/`, `/approve/`, `/sign-in/`, `/oauth/` and `/.well-known/oauth-*`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
+`src/server` serves `/health` and `/mcp`, and the paths `/media/`, `/approve/`, `/sign-in/`, `/webhooks/`, `/oauth/` and `/.well-known/oauth-*`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
 
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
@@ -112,6 +117,7 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 | Server to host | Sessions sit on the data volume, readable only by the server's user. The host protects the disk |
 | Account to account | Separate browser and profile folder |
 | Approval | Given by the owner outside the conversation, so that a client cannot grant it |
+| Server to webhook endpoint | Only endpoints that the owner set, on public addresses, with signed deliveries |
 
 ## Threat model
 
@@ -169,6 +175,20 @@ The attacker sends a message or a file to a connected account.
 | Guessing or reusing a sign-in link, which shows the code that links a phone to the account | Tokens of 32 random bytes, valid for 10 minutes, never logged, and useless once the account is signed in or removed. The page runs no script, loads nothing from elsewhere and cannot be framed | `sign-in-links.test.ts`, `sign-in-route.test.ts`, `sign-in-page.test.ts` |
 | A client asks for a pairing code for someone else's number | The code links that number to this server only if its owner types it on their phone, and WhatsApp says on the phone what it does. **Accepted:** the same as showing someone a QR code | `sign-in-route.test.ts` |
 
+### Server to webhook endpoints
+
+The attacker wants the account's messages to reach an endpoint of their choice, or wants to use the server to reach what only it can reach.
+
+| Threat | Protection | Tests |
+|---|---|---|
+| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only the owner password on the page saves an endpoint, headers or a secret, and wrong passwords count with approvals. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
+| A webhook that reaches the cloud metadata service, the host or a private network | Only https, and every address of the name must be public, checked again before each delivery. The request connects only to the checked addresses, and redirects are not followed. `http` and local addresses only in development | `endpoint.test.ts`, `webhook-tools.test.ts` |
+| A forged or replayed delivery at the owner's endpoint | The owner's headers, such as a token, travel only over https. With the owner's secret, each delivery is also signed with HMAC-SHA256 over its ID, time and body, as Standard Webhooks describes; the README shows how to check it and to refuse old times and repeated IDs. **Accepted:** without a secret, the receiver relies on its token alone | `endpoint.test.ts` (test vector), `dispatcher.test.ts` |
+| A delivery leaks the content of a message to whoever reads the endpoint's logs | Deliveries carry only IDs and times; the owner's system reads the message through MCP with its own permissions | `dispatcher.test.ts` |
+| A header value, the secret or the endpoint reaches a client or the log | They are never shown again after the page, not even on it. Tools show only header names and the host of the endpoint, and logs only IDs, states and counts. The owner's headers cannot replace the headers that the server sets | `headers.test.ts`, `webhook-tools.test.ts`, `dispatcher.test.ts` |
+| An endpoint that hangs, fails or floods the disk | 10 seconds for each try, at most 16 deliveries at a time, at most 1,000 waiting for each webhook, and the webhook is turned off after five failed deliveries in a row. Finished deliveries are dropped after a week | `dispatcher.test.ts`, `webhook-store.test.ts` |
+| A page with the setup form posted from another site | The same checks as the approval page: the public origin, no script, no framing, and at most 128 KB | `webhook-tools.test.ts` |
+
 ### Server to host
 
 The attacker reaches the host, the volume or a backup.
@@ -216,6 +236,7 @@ flowchart TD
 | `accounts.json` | ID, name and whether each account connects at startup |
 | `server.lock` | A random owner and the time of the last renewal |
 | `oauth.json` | The registered clients, what the owner allowed each, and hashes of refresh tokens and client secrets |
+| `webhooks.db` | Webhooks with the owner's headers and secrets, their chosen chats, and their deliveries, in SQLite. A delivery holds only the IDs of a message |
 | `session-<account id>/` | The browser profile that whatsapp-web.js `LocalAuth` keeps, so a session survives a restart without a copy step |
 
 - The folder is set to mode 700 and the files to 600 at startup.
@@ -225,6 +246,7 @@ flowchart TD
 - Only one server may use a volume. A clean stop deletes the lock, so a restart takes the volume at once. After a crash, the next server waits until the old lock expires, about 20 seconds, and takes it over. A server that loses its lock stops.
 - Chromium writes the host name into the profile's `SingletonLock`. A recreated container has a new host name, so the server deletes those marks before it opens a profile. The volume lock makes this safe.
 - A session folder is deleted only when the owner removes the account or WhatsApp confirms a logout.
+- `webhooks.db` has a versioned schema, applied in one transaction at startup. A damaged database is renamed to `webhooks.db.damaged-<time>` and reported, and the server starts without webhooks.
 
 Measured with the Docker image and one processor, for an account signed in with a phone: after `docker compose down` and `up`, it was connected again 17 seconds after the start. After the server process was killed, Docker restarted the container and the account was connected again after 37 seconds, of which about 20 were the wait for the old lock. Neither needed a new QR code. A second container on the same volume refused to start after 20 seconds, with exit code 1.
 
@@ -526,6 +548,35 @@ sequenceDiagram
 
 Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. With the published 0.2.0 and a throwaway password, pressing Approve in Chromium removed a test account. WhatsApp Web listed the message for a few more seconds before it disappeared.
 
+## Webhooks
+
+A webhook sends new messages from chosen chats of an account to the owner's endpoint (decisions D38 to D40). Only the owner adds one or changes where it sends; clients choose its chats and manage it.
+
+```mermaid
+sequenceDiagram
+    participant Client as MCP client
+    participant Server
+    actor Owner
+    participant Endpoint as Owner's endpoint
+    Client->>Server: wa_get_webhook_setup_link
+    Server-->>Client: One-time link
+    Client-->>Owner: The link
+    Owner->>Server: Address, own headers and secret, OWNER_PASSWORD
+    Server->>Server: Check the address and store
+    Client->>Server: wa_set_webhook_chats
+    Note over Server: Later, someone writes in a chosen chat
+    Server->>Server: Store the delivery
+    Server->>Endpoint: POST with the message IDs and the owner's headers
+    Endpoint-->>Server: 2xx
+    Server->>Server: Mark delivered, drop the content
+```
+
+- `src/whatsapp` reports the library's `message` event, which fires only for messages from others. Statuses, broadcast lists and channel posts are left out. The account manager passes the event on only for the current session of the account.
+- For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
+- A delivery holds only the IDs of the account, the chat, the sender and the message, and the time; the owner's system reads the message through MCP. It is stored before it is sent, so that a restart sends it. Deliveries go out at once and side by side, up to 16 at a time, so messages that arrive together are reported together; each failed one is tried again on its own. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
+- Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
+- The page lists up to 500 chats of the account, newest first, groups apart from contacts, and takes other IDs as text. It works also while the account is disconnected, without the list.
+
 ## Environments
 
 Development, staging and production use separate volumes, tokens and WhatsApp numbers. `NODE_ENV` names the environment, and production requires HTTPS.
@@ -624,6 +675,9 @@ flowchart LR
 | Session revoked by WhatsApp | Ask for a new QR code or pairing code |
 | Lost volume | Restore the latest snapshot, or connect every account again |
 | Unfinished send | Report it as unknown, and let the owner check the chat |
+| Unfinished webhook delivery | Send it again after the restart, with the same `webhook-id` |
+| Endpoint down | Try again for about two hours, then turn the webhook off after five failed deliveries in a row. The owner resumes it |
+| Damaged webhook database | Move it aside and start without webhooks. The owner adds them again |
 
 Restoring a backup of the volume was tested, as described under Public servers. Rolling back the image does not roll back the volume, so a release must be able to read the files of the version before it.
 

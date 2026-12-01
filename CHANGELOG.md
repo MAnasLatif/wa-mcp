@@ -4,6 +4,13 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Webhooks: when a new message arrives in chosen contacts and groups, or in any chat, the owner's own endpoint gets a `POST` with the IDs of the account, chat, sender and message, at once and side by side. The owner's system reads the message through MCP (#98)
+- A one-time page, protected by the owner password, on which the owner adds, changes or deletes a webhook, with their own headers, such as a token, and an optional signing secret of their own
+- The tools `wa_get_webhook_setup_link`, `wa_list_webhooks`, `wa_list_webhook_deliveries`, `wa_set_webhook_chats`, `wa_test_webhook`, `wa_set_webhook_enabled` and `wa_delete_webhook`, for clients with the manage permission. A webhook's contacts and groups can be chosen in the conversation, also after it was added
+- `webhooks.db` on the data volume, which the SQLite module of Node.js keeps, and which backups now include
+
 ## [0.2.1] - 2026-12-01
 
 **Update if you run 0.2.0:** with the documented empty `PORT`, its container never becomes healthy and Caddy never starts, and an owner password that breaks a rule stops it again and again. Run `docker compose pull && docker compose up --detach --remove-orphans`; behind your own nginx, `docker compose pull wa-mcp && docker compose up --detach wa-mcp`. The accounts stay.
