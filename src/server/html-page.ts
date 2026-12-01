@@ -17,7 +17,9 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
+  // Keeps the address, which holds a token, from other sites. With "no-referrer", browsers send
+  // "Origin: null" with every form post, also to this site, and the server refuses it.
+  "referrer-policy": "same-origin",
   "cache-control": "no-store",
 };
 

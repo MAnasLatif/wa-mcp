@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- Approvals could not be given in a browser, because its policy made the browser hide the origin of the form (#83)
+
 ### Added
 
 - A step-by-step guide to run the published image on your own server
