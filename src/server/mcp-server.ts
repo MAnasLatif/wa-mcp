@@ -1,7 +1,13 @@
+import { readFileSync } from "node:fs";
 import { createMcpHandler, type McpHttpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { Logger } from "../logging/logger.js";
 
-const SERVER_INFO = { name: "whatsapp-mcp-server", version: "0.0.0" };
+/** The version comes from package.json, which the image also contains, so it has one source. */
+const { version } = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+) as { version: string };
+
+const SERVER_INFO = { name: "whatsapp-mcp-server", version };
 
 /** Only the start reaches some clients, so the most important rules come first. */
 const INSTRUCTIONS =

@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-01
+
+The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/amd64` and `linux/arm64`.
+
 ### Added
 
 - Software requirements specification
@@ -31,4 +35,5 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MAnasLatif/wa-mcp/releases/tag/v0.1.0
