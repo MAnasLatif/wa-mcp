@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Version 0.2, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account, and Claude Desktop with the access token. OAuth was tested with the official MCP client SDK and in Chromium, and not yet with ChatGPT, Codex and Claude Code. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.2, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code and Codex with OAuth. ChatGPT was not tested yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -70,7 +70,7 @@ curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download
 chmod 600 .env
 ```
 
-`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.2.0`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
+`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.2.1`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
 
 <details>
 <summary><code>compose.yaml</code></summary>
@@ -91,7 +91,7 @@ chmod 600 .env
 services:
   wa-mcp:
     # The latest release by default. Pin a version with IMAGE, such as
-    # ghcr.io/manaslatif/wa-mcp:0.2.0.
+    # ghcr.io/manaslatif/wa-mcp:0.2.1.
     image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
     env_file: .env
     ports:
@@ -155,9 +155,9 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 | `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
 | `MCP_ACCESS_TOKEN` | The access token | For clients that cannot use OAuth. Anyone who has it can read and send your messages |
 | `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. 4 to 200 characters; 12 or more is far safer. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, or with one that breaks the rules, those actions are refused and OAuth is off, and the server keeps running |
-| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.0`, to stay on it |
+| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.1`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
-| `PORT` | `3000`, or another free port | The port inside the machine. With 0.2.0 and older, set it: left empty, the container never becomes healthy and Caddy never starts ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)). Later versions take empty as 3000 |
+| `PORT` | Empty | 3000, inside the machine. With 0.2.0 and older, set `3000`: left empty there, the container never becomes healthy ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)) |
 | `TUNNEL_TOKEN` | Empty | Only for a test on a computer |
 
 ### 7. Start
@@ -216,7 +216,7 @@ With the access token instead, add `bearer_token_env_var = "WA_MCP_TOKEN"` and s
 
 **ChatGPT** accepts no access token. Add a custom MCP server with the URL and OAuth. Where that is, and whether your plan may use tools that write, changes: see [OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode).
 
-These steps come from each client's own guide. Only Claude Desktop with the access token was tried with this server so far ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)).
+Claude Desktop with the access token, and Claude Code and Codex with OAuth, were tried with this server; ChatGPT not yet ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)). The steps for the others come from their own guides.
 
 To see or disconnect the clients that you allowed, ask a client that may manage: *"List my connected clients"*.
 
@@ -244,7 +244,9 @@ Run these in the folder with `compose.yaml`.
 
 **Updates** keep the accounts, because they live in the volume `sessions`. Before you update, read the [release notes](https://github.com/MAnasLatif/wa-mcp/releases). When they name `compose.yaml` or `chromium-seccomp.json`, download both again as in step 5. Add any new setting to your `.env` by hand, and never overwrite it.
 
-**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2` follows the fixes of 0.2. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2.1` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2` follows the fixes of 0.2. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+
+**From 0.2.0 to 0.2.1.** Nothing to do but the update command. A `PORT=3000` that you set for 0.2.0 can stay.
 
 **From 0.1 to 0.2.** The HTTPS service was renamed and the profiles `https` and `tunnel` are gone. Download `compose.yaml` and `chromium-seccomp.json` again as in step 5, and run the update command as written above: without `--remove-orphans`, the old service keeps ports 80 and 443 and the new one cannot start. The accounts stay. If you built from the source, use `compose.dev.yaml` or `compose.tunnel.yaml` from now on.
 

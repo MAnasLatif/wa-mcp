@@ -1,6 +1,6 @@
 {
   "name": "wa-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Open-source, self-hosted MCP server for managing multiple WhatsApp accounts from any MCP client",
   "license": "MIT",
