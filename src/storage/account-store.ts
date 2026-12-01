@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { parseJson, writeJsonFile } from "./json-file.js";
 
 /** What is kept of an account, so that it can be restored after a restart. */
 export interface StoredAccount {
@@ -93,26 +93,8 @@ export class FileAccountStore implements AccountStore {
     return write;
   }
 
-  async #write(accounts: readonly StoredAccount[]): Promise<void> {
-    const temporary = join(this.#directory, `.${FILE_NAME}.${randomUUID()}.tmp`);
-    try {
-      await writeFile(temporary, `${JSON.stringify({ version: 1, accounts }, null, 2)}\n`, {
-        mode: 0o600,
-        flush: true,
-      });
-      await rename(temporary, this.#path);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
+  #write(accounts: readonly StoredAccount[]): Promise<void> {
+    return writeJsonFile(this.#directory, FILE_NAME, { version: 1, accounts });
   }
 }
 
