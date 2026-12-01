@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo-512.png" alt="WhatsApp MCP Server logo" width="120"></p>
+
 # WhatsApp MCP Server
 
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
@@ -550,6 +552,7 @@ docs/
   SRS.md               Requirements, rules and numbered decisions
   ARCHITECTURE.md      Design, deployment and recovery
   USERFLOW.md          Owner and client journeys
+assets/                The logo, and copies of it resized for icons and pages
 src/
   accounts/            Life cycle of each account, without a browser
   approvals/           Approval requests and the approval page

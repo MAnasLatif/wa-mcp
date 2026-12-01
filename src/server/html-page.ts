@@ -1,3 +1,5 @@
+import { BAR_LOGO, ICON_LINKS } from "./brand.js";
+
 /** The shell of the server's own pages: no script, no outside resources and no framing. */
 
 /** Escapes text for HTML, so that a name or a message from WhatsApp cannot become markup. */
@@ -14,7 +16,7 @@ export function escapeHtml(text: string): string {
 export const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   // Keeps the address, which holds a token, from other sites. With "no-referrer", browsers send
@@ -34,7 +36,8 @@ const STYLE = `
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .bar{background:var(--bar);color:var(--bar-text);padding:14px 16px;font-weight:600}
-.bar span{display:block;max-width:560px;margin:0 auto}
+.bar span{display:flex;align-items:center;gap:10px;max-width:560px;margin:0 auto}
+.bar .logo{flex:none;width:34px;height:34px;padding:2px;border-radius:50%;background:#fff}
 main{max-width:560px;margin:16px auto;padding:20px 16px;background:var(--card);border-radius:12px;box-shadow:0 1px 2px #0b141a21}
 footer{max-width:560px;margin:0 auto 24px;padding:0 16px;color:var(--muted);font-size:.8rem;text-align:center}
 h1{font-size:1.3rem;margin:0 0 6px}
@@ -80,7 +83,7 @@ export function page(title: string, body: string, options: PageOptions = {}): st
     options.refreshSeconds === undefined
       ? ""
       : `<meta http-equiv="refresh" content="${options.refreshSeconds}">`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">${refresh}<title>${escapeHtml(title)}</title><style>${STYLE}${options.style ?? ""}</style></head><body><header class="bar"><span>Your WhatsApp server</span></header><main>${body}</main><footer>A private page of your own server. Check the address before you type your password.</footer></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">${refresh}<title>${escapeHtml(title)}</title>${ICON_LINKS}<style>${STYLE}${options.style ?? ""}</style></head><body><header class="bar"><span>${BAR_LOGO}WhatsApp MCP Server</span></header><main>${body}</main><footer>A private page of your own server. Check the address before you type your password.</footer></body></html>`;
 }
 
 /** The first letter of a name, for a round avatar, as WhatsApp shows chats without a photo. */

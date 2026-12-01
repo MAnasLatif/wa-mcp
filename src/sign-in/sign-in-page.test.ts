@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BAR_LOGO, ICON_LINKS } from "../server/brand.js";
 import {
   formatPairingCode,
   REFRESH_SECONDS,
@@ -9,9 +10,12 @@ import {
 const EXPIRES = new Date("2026-12-01T10:10:00Z");
 const REFRESH = `<meta http-equiv="refresh" content="${REFRESH_SECONDS}">`;
 
-/** Nothing that runs, and nothing loaded from elsewhere. */
+/** Nothing that runs, and nothing loaded from elsewhere: only the server's own icons. */
 function expectSelfContained(html: string): void {
-  expect(html).not.toMatch(/<script|<iframe|<img|<link|src=|https?:\/\//i);
+  expect(html).toContain(ICON_LINKS);
+  expect(html.replace(ICON_LINKS, "").replace(BAR_LOGO, "")).not.toMatch(
+    /<script|<iframe|<img|<link|src=|https?:\/\//i,
+  );
   expect(html).toContain('<html lang="en">');
 }
 
@@ -58,7 +62,7 @@ describe("sign-in page", () => {
     expect(html).toContain(">ABCD-1234<");
     expect(html).toContain('aria-label="Pairing code A B C D - 1 2 3 4"');
     expect(html).toContain("Link with phone number instead");
-    expect(html).not.toContain("<svg");
+    expect(html).not.toContain('class="qr"');
   });
 
   it("says when it is waiting, done or stopped, and stops updating when done", async () => {

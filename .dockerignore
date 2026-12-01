@@ -5,4 +5,8 @@
 !tsconfig.json
 !tsconfig.build.json
 !src
+!assets/favicon.ico
+!assets/apple-touch-icon.png
+!assets/logo-96.png
+!assets/logo-512.png
 src/**/*.test.ts

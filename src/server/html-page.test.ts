@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BAR_LOGO, BRAND_FILES, ICON_LINKS } from "./brand.js";
 import { avatar, PAGE_HEADERS, page, SHARED_STYLE } from "./html-page.js";
 
 describe("headers of the server's own pages", () => {
@@ -30,7 +31,22 @@ describe("page shell", () => {
     expect(html).toContain("<title>A &lt;title&gt;</title>");
     expect(html).toContain('<header class="bar">');
     expect(html).toContain("<main><p>Body</p></main>");
-    expect(html).not.toMatch(/<script|<img|<link/);
+    expect(html).toContain(ICON_LINKS);
+    expect(html.replace(ICON_LINKS, "").replace(BAR_LOGO, "")).not.toMatch(
+      /<script|<img|<link|https?:/,
+    );
+  });
+
+  it("shows the logo in the bar beside the name, with an empty text as it repeats the name", () => {
+    expect(page("Title", "")).toContain(`<header class="bar"><span>${BAR_LOGO}WhatsApp MCP Server`);
+    expect(BAR_LOGO).toContain('alt=""');
+  });
+
+  it("serves every icon that the pages use, from the owner's logo", () => {
+    for (const path of ["/favicon.ico", "/apple-touch-icon.png", "/logo-96.png"]) {
+      expect(`${ICON_LINKS}${BAR_LOGO}`).toMatch(new RegExp(`(href|src)="${path}"`));
+      expect(BRAND_FILES.get(path)?.body.length).toBeLessThan(30_000);
+    }
   });
 
   it("shows the first letter of a name as an avatar, and # for anything else", () => {
