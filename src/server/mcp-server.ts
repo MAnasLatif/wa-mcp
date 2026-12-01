@@ -10,6 +10,9 @@ const INSTRUCTIONS =
 
 export type ToolRegistration = (server: McpServer) => void;
 
+/** Room for a file of 16 MB as base64, which only an authorized client can send. */
+export const MAX_REQUEST_BYTES = 24 * 1024 * 1024;
+
 /** Builds a new protocol server for every request, because the handler keeps no state between them. */
 export function createMcpRequestHandler(
   registrations: readonly ToolRegistration[],
@@ -23,6 +26,6 @@ export function createMcpRequestHandler(
       }
       return server;
     },
-    { onerror: () => logger.error("mcp.protocol_error") },
+    { onerror: () => logger.error("mcp.protocol_error"), maxRequestBodySize: MAX_REQUEST_BYTES },
   );
 }

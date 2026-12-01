@@ -85,7 +85,40 @@ export interface MediaFile {
   readonly stream: Readable;
 }
 
+/** A file that a client sends. */
+export interface OutgoingFile {
+  readonly data: Buffer;
+  readonly mimeType: string;
+  readonly fileName: string | null;
+  /** How WhatsApp shows it: as chosen by its type, as a document, a voice note or a sticker. */
+  readonly sendAs: "auto" | "document" | "voice_note" | "sticker";
+}
+
+export interface SendRequest {
+  readonly chatId: string;
+  /** The text, or the caption of a file. */
+  readonly text?: string;
+  readonly file?: OutgoingFile;
+  /** The ID of the message that this one replies to. */
+  readonly replyTo?: string;
+}
+
+export interface SentMessage {
+  readonly id: string;
+  readonly sentAt: string;
+}
+
+/** Changes to the state of a chat. A missing field stays as it is. */
+export interface ChatChanges {
+  readonly archived?: boolean;
+  readonly pinned?: boolean;
+  readonly muted?: boolean;
+  readonly read?: boolean;
+}
+
 export interface WhatsAppPort {
+  /** The account's own WhatsApp ID, whose chat is the "Message yourself" chat. */
+  ownId(): string | null;
   listChats(): Promise<readonly ChatSummary[]>;
   /** @throws {NotFoundError} when the chat does not exist */
   getChat(chatId: string): Promise<ChatDetails>;
@@ -107,4 +140,17 @@ export interface WhatsAppPort {
    * @throws {AccountError} when the message has no file, or WhatsApp no longer has it
    */
   openMedia(messageId: string): Promise<MediaFile>;
+  /**
+   * Sends a message or a file.
+   *
+   * @throws {UnknownResultError} when WhatsApp did not confirm in time
+   */
+  send(request: SendRequest): Promise<SentMessage>;
+  /** Reacts with an emoji, or removes the reaction with an empty string. */
+  react(messageId: string, emoji: string): Promise<void>;
+  /** Changes the text of one of the account's own messages. */
+  editMessage(messageId: string, text: string): Promise<void>;
+  forwardMessage(messageId: string, chatId: string): Promise<void>;
+  starMessage(messageId: string, starred: boolean): Promise<void>;
+  updateChat(chatId: string, changes: ChatChanges): Promise<ChatDetails>;
 }

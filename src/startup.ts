@@ -5,6 +5,7 @@ import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { MediaLinks } from "./media/media-links.js";
 import { createMediaHandler } from "./media/media-route.js";
+import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
@@ -12,6 +13,7 @@ import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
+import { registerSendTools } from "./tools/send-tools.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
 import { createWebSessionFactory } from "./whatsapp/web-session.js";
 
@@ -96,6 +98,7 @@ export async function start(
       registerAccountTools(accounts, logger),
       registerReadTools(accounts, logger),
       registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
+      registerSendTools(accounts, new SendJournal(), logger),
     ],
     logger,
   );

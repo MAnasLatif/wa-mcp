@@ -1,12 +1,16 @@
 import type { Readable } from "node:stream";
-import { AccountError, NotFoundError } from "../accounts/errors.js";
+import whatsapp from "whatsapp-web.js";
+import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type {
+  ChatChanges,
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
   MediaFile,
   MessageView,
+  SendRequest,
+  SentMessage,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
 
@@ -39,6 +43,11 @@ export interface WebMessage {
   readonly pollName?: string;
   readonly pollOptions?: ReadonlyArray<string | { readonly name: string }>;
   downloadMediaStream?(options: { chunkSize: number }): Promise<WebMediaStream | undefined>;
+  react?(reaction: string): Promise<void>;
+  edit?(content: string): Promise<unknown>;
+  forward?(chatId: string): Promise<void>;
+  star?(): Promise<void>;
+  unstar?(): Promise<void>;
 }
 
 export interface WebMediaStream {
@@ -66,6 +75,14 @@ export interface WebChat {
     readonly isSuperAdmin: boolean;
   }>;
   fetchMessages(options: { limit: number }): Promise<readonly WebMessage[]>;
+  archive?(): Promise<void>;
+  unarchive?(): Promise<void>;
+  pin?(): Promise<boolean>;
+  unpin?(): Promise<boolean>;
+  mute?(): Promise<unknown>;
+  unmute?(): Promise<unknown>;
+  sendSeen?(): Promise<boolean>;
+  markUnread?(): Promise<void>;
   /** Asks the phone to send older messages of this chat. */
   syncHistory?(): Promise<boolean>;
 }
@@ -102,6 +119,7 @@ export interface WebPage {
 /** The methods of the whatsapp-web.js client that the port uses. */
 export interface WebReader {
   readonly pupPage?: WebPage | null | undefined;
+  readonly info?: { readonly wid?: WebId } | null | undefined;
   getChats(): Promise<readonly WebChat[]>;
   getChatById(chatId: string): Promise<WebChat>;
   searchMessages(
@@ -111,6 +129,20 @@ export interface WebReader {
   getContactById(contactId: string): Promise<WebContact>;
   getNumberId(phoneNumber: string): Promise<WebId | null>;
   getMessageById(messageId: string): Promise<WebMessage | null | undefined>;
+  sendMessage(
+    chatId: string,
+    content: string | InstanceType<typeof whatsapp.MessageMedia>,
+    options: WebSendOptions,
+  ): Promise<WebMessage>;
+}
+
+export interface WebSendOptions {
+  caption?: string;
+  quotedMessageId?: string;
+  sendMediaAsDocument?: boolean;
+  sendAudioAsVoice?: boolean;
+  sendMediaAsSticker?: boolean;
+  waitUntilMsgSent?: boolean;
 }
 
 /**
@@ -134,6 +166,10 @@ export class WebPort implements WhatsAppPort {
   constructor(client: WebReader, timeoutMs = DEFAULT_TIMEOUT_MS) {
     this.#client = client;
     this.#timeoutMs = timeoutMs;
+  }
+
+  ownId(): string | null {
+    return this.#client.info?.wid?._serialized ?? null;
   }
 
   async listChats(): Promise<readonly ChatSummary[]> {
@@ -244,6 +280,116 @@ export class WebPort implements WhatsAppPort {
     };
   }
 
+  async send(request: SendRequest): Promise<SentMessage> {
+    const options: WebSendOptions = {
+      // Waits until WhatsApp's server took the message, so that a result means it was sent.
+      waitUntilMsgSent: true,
+      ...(request.replyTo === undefined ? {} : { quotedMessageId: request.replyTo }),
+    };
+    let content: string | InstanceType<typeof whatsapp.MessageMedia>;
+    const { file } = request;
+    if (file === undefined) {
+      content = request.text ?? "";
+    } else {
+      content = new whatsapp.MessageMedia(
+        file.mimeType,
+        file.data.toString("base64"),
+        file.fileName,
+      );
+      Object.assign(options, {
+        ...(request.text === undefined ? {} : { caption: request.text }),
+        ...(file.sendAs === "document" ? { sendMediaAsDocument: true } : {}),
+        ...(file.sendAs === "voice_note" ? { sendAudioAsVoice: true } : {}),
+        ...(file.sendAs === "sticker" ? { sendMediaAsSticker: true } : {}),
+      });
+    }
+    const sent = await this.#within(
+      this.#client.sendMessage(request.chatId, content, options),
+      () =>
+        new UnknownResultError(
+          "WhatsApp did not confirm the message in time, so it may or may not have been sent. Read the chat before deciding to send it again.",
+        ),
+    );
+    return { id: sent.id._serialized, sentAt: isoDate(sent.timestamp) ?? new Date().toISOString() };
+  }
+
+  async react(messageId: string, emoji: string): Promise<void> {
+    const message = await this.#message(messageId);
+    await this.#within(this.#need(message.react?.bind(message), "react to")(emoji));
+  }
+
+  async editMessage(messageId: string, text: string): Promise<void> {
+    const message = await this.#message(messageId);
+    if (!message.fromMe) {
+      throw new AccountError("Only the account's own messages can be edited.");
+    }
+    const edited = await this.#within(this.#need(message.edit?.bind(message), "edit")(text));
+    if (edited === null || edited === undefined) {
+      throw new AccountError(
+        "WhatsApp did not accept the edit. Messages can be edited only for 15 minutes after sending.",
+      );
+    }
+  }
+
+  async forwardMessage(messageId: string, chatId: string): Promise<void> {
+    const message = await this.#message(messageId);
+    await this.#within(this.#need(message.forward?.bind(message), "forward")(chatId));
+  }
+
+  async starMessage(messageId: string, starred: boolean): Promise<void> {
+    const message = await this.#message(messageId);
+    await this.#within(
+      this.#need((starred ? message.star : message.unstar)?.bind(message), "star")(),
+    );
+  }
+
+  async updateChat(chatId: string, changes: ChatChanges): Promise<ChatDetails> {
+    const chat = await this.#chat(chatId);
+    const steps: Array<
+      [
+        boolean | undefined,
+        (() => Promise<unknown>) | undefined,
+        (() => Promise<unknown>) | undefined,
+      ]
+    > = [
+      [changes.archived, chat.archive?.bind(chat), chat.unarchive?.bind(chat)],
+      [changes.pinned, chat.pin?.bind(chat), chat.unpin?.bind(chat)],
+      [changes.muted, chat.mute?.bind(chat), chat.unmute?.bind(chat)],
+      [changes.read, chat.sendSeen?.bind(chat), chat.markUnread?.bind(chat)],
+    ];
+    for (const [wanted, turnOn, turnOff] of steps) {
+      if (wanted !== undefined) {
+        await this.#within(this.#need(wanted ? turnOn : turnOff, "change")());
+      }
+    }
+    return this.getChat(chatId);
+  }
+
+  /** Throws a clear error when whatsapp-web.js lacks a method that WhatsApp Web needs. */
+  #need<F extends (...args: never[]) => unknown>(method: F | undefined, action: string): F {
+    if (method === undefined) {
+      throw new AccountError(`WhatsApp Web cannot ${action} this item.`);
+    }
+    return method;
+  }
+
+  async #message(messageId: string): Promise<WebMessage & object> {
+    let message: WebMessage | null | undefined;
+    try {
+      message = await this.#within(this.#client.getMessageById(messageId));
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+    }
+    if (!message?.id) {
+      throw new NotFoundError(
+        "WhatsApp Web has no message with this ID for this account. Read the chat to see the IDs.",
+      );
+    }
+    return message;
+  }
+
   /** whatsapp-web.js fails in different ways for an unknown chat, so every failure is reported alike. */
   async #chat(chatId: string): Promise<WebChat> {
     try {
@@ -262,18 +408,16 @@ export class WebPort implements WhatsAppPort {
   }
 
   /** Rejects when the work takes longer than the time limit. */
-  #within<T>(work: Promise<T>): Promise<T> {
+  #within<T>(
+    work: Promise<T>,
+    timedOut: () => AccountError = () =>
+      new AccountError(
+        "WhatsApp Web did not answer in time. Try again. If it keeps happening, disconnect and connect the account.",
+      ),
+  ): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(
-        () =>
-          reject(
-            new AccountError(
-              "WhatsApp Web did not answer in time. Try again. If it keeps happening, disconnect and connect the account.",
-            ),
-          ),
-        this.#timeoutMs,
-      );
+      timer = setTimeout(() => reject(timedOut()), this.#timeoutMs);
     });
     return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
   }

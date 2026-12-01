@@ -5,8 +5,8 @@ import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
 import { createAuthorizationCheck } from "./access.js";
+import { MAX_REQUEST_BYTES } from "./mcp-server.js";
 
-const MAX_REQUEST_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 60_000;
 const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 

@@ -111,6 +111,13 @@ describe("account tools", () => {
       ["wa_get_contact", true, false],
       ["wa_find_number", true, false],
       ["wa_get_media", true, false],
+      ["wa_send_message", false, false],
+      ["wa_send_file", false, false],
+      ["wa_react_to_message", false, false],
+      ["wa_edit_message", false, true],
+      ["wa_forward_message", false, false],
+      ["wa_star_message", false, false],
+      ["wa_update_chat", false, false],
     ]);
   });
 
@@ -120,7 +127,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account"].includes(name),
     );
-    expect(acting).toHaveLength(11);
+    expect(acting).toHaveLength(18);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }
