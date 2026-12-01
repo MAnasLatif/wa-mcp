@@ -20,7 +20,7 @@ Official library: https://wwebjs.dev/
 - Docker and Docker Compose
 - Streamable HTTP transport
 
-Chromium is the default browser. The library documentation states that sending video requires Google Chrome, so video sending on the packaged Chromium must be tested. If it does not work, Google Chrome may be offered as an optional browser, subject to a review of its license before it is included in any public image.
+Chromium is the default browser. The library documentation states that sending video requires Google Chrome. Tested with the packaged Chromium, an MP4 video was sent and arrived as a video with its caption, so Google Chrome is not needed.
 
 ## 3. Multi-Account Support
 
