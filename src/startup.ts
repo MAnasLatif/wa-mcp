@@ -15,6 +15,7 @@ import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storag
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { registerApprovalTools } from "./tools/approval-tools.js";
+import { registerChannelTools } from "./tools/channel-tools.js";
 import { registerComposeTools } from "./tools/compose-tools.js";
 import { registerDetailTools } from "./tools/detail-tools.js";
 import { registerGroupTools } from "./tools/group-tools.js";
@@ -119,6 +120,7 @@ export async function start(
       registerComposeTools(accounts, journal, logger),
       registerApprovalTools(accounts, approvals, journal, configuration.publicUrl, logger),
       registerGroupTools(accounts, approvals, configuration.publicUrl, logger),
+      registerChannelTools(accounts, approvals, journal, configuration.publicUrl, logger),
     ],
     logger,
   );

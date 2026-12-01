@@ -100,6 +100,24 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     setStatus: vi.fn(async () => undefined),
     saveOrEditAddressbookContact: vi.fn(async () => undefined),
     deleteAddressbookContact: vi.fn(async () => undefined),
+    getChannels: vi.fn(async () => [{ id: id("555@newsletter"), name: "News", isMuted: true }]),
+    searchChannels: vi.fn(async () => [
+      { id: id("556@newsletter"), name: "Found", description: "D" },
+    ]),
+    getChannelByInviteCode: vi.fn(async () => ({ id: id("555@newsletter"), name: "News" })),
+    subscribeToChannel: vi.fn(async () => true),
+    unsubscribeFromChannel: vi.fn(async () => true),
+    createChannel: vi.fn(async () => ({
+      nid: id("555@newsletter"),
+      inviteLink: "https://whatsapp.com/channel/X",
+    })),
+    deleteChannel: vi.fn(async () => true),
+    sendChannelAdminInvite: vi.fn(async () => true),
+    revokeChannelAdminInvite: vi.fn(async () => true),
+    demoteChannelAdmin: vi.fn(async () => true),
+    acceptChannelAdminInvite: vi.fn(async () => true),
+    transferChannelOwnership: vi.fn(async () => true),
+    revokeStatusMessage: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -1055,6 +1073,135 @@ describe("WebPort", () => {
     await expect(
       new WebPort(reader({ setDisplayName: async () => false })).updateMyProfile({ name: "x" }),
     ).rejects.toThrow("did not accept the name");
+  });
+  describe("channels, statuses and notes", () => {
+    it("lists followed and found channels, and looks up a link", async () => {
+      const port = new WebPort(reader());
+
+      expect(await port.listChannels()).toEqual([
+        { id: "555@newsletter", name: "News", description: "", muted: true },
+      ]);
+      expect(await port.listChannels("Found")).toEqual([
+        { id: "556@newsletter", name: "Found", description: "D", muted: false },
+      ]);
+      expect((await port.getChannelByInvite("Code")).id).toBe("555@newsletter");
+      await expect(
+        new WebPort(
+          reader({ getChannelByInviteCode: async () => Promise.reject(new Error("x")) }),
+        ).getChannelByInvite("Code"),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("follows, creates, changes and deletes channels, and explains refusals", async () => {
+      const port = new WebPort(reader());
+      await port.followChannel("555@newsletter", true);
+      await port.followChannel("555@newsletter", false);
+      expect(await port.createChannel("Shop", "D")).toEqual({
+        channelId: "555@newsletter",
+        inviteLink: "https://whatsapp.com/channel/X",
+      });
+      expect(await port.createChannel("Shop", undefined)).toMatchObject({
+        channelId: "555@newsletter",
+      });
+      await port.deleteChannel("555@newsletter");
+
+      await expect(
+        new WebPort(reader({ subscribeToChannel: async () => false })).followChannel("x", true),
+      ).rejects.toThrow("did not accept");
+      await expect(
+        new WebPort(reader({ createChannel: async () => "Error" })).createChannel("x", undefined),
+      ).rejects.toThrow("did not create");
+      await expect(
+        new WebPort(reader({ deleteChannel: async () => false })).deleteChannel("x"),
+      ).rejects.toThrow("Only its owner");
+    });
+
+    it("changes a channel's name and description through the channel", async () => {
+      const calls: string[] = [];
+      const channel = webChat({
+        id: id("555@newsletter"),
+        setSubject: async (value: string) => {
+          calls.push(`subject ${value}`);
+          return true;
+        },
+        setDescription: async () => false,
+      } as Partial<WebChat>);
+      const port = new WebPort(reader({ getChatById: async () => channel }));
+
+      await port.updateChannel("555@newsletter", { name: "News" });
+      await expect(port.updateChannel("555@newsletter", { description: "D" })).rejects.toThrow(
+        "Only channel admins",
+      );
+      expect(calls).toEqual(["subject News"]);
+    });
+
+    it("runs each admin action with the right library method, and needs a contact", async () => {
+      const port = new WebPort(reader());
+      for (const action of ["invite", "revoke_invite", "demote", "transfer"] as const) {
+        await port.manageChannelAdmin("555@newsletter", action, "1@c.us");
+      }
+      await port.manageChannelAdmin("555@newsletter", "accept", null);
+
+      await expect(port.manageChannelAdmin("555@newsletter", "demote", null)).rejects.toThrow(
+        "Name the contact",
+      );
+      await expect(
+        new WebPort(reader({ demoteChannelAdmin: async () => false })).manageChannelAdmin(
+          "x",
+          "demote",
+          "1@c.us",
+        ),
+      ).rejects.toThrow("Only the channel's owner");
+    });
+
+    it("deletes a status, deletes or clears a chat, and reads and writes notes", async () => {
+      const calls: string[] = [];
+      const chatWithNotes = webChat({
+        delete: async () => {
+          calls.push("delete");
+          return true;
+        },
+        clearMessages: async () => {
+          calls.push("clear");
+          return false;
+        },
+        getCustomerNote: async () => ({ content: "Pays late" }),
+        addOrEditCustomerNote: async (note: string) => {
+          calls.push(`note ${note}`);
+        },
+      } as Partial<WebChat>);
+      const port = new WebPort(reader({ getChatById: async () => chatWithNotes }));
+
+      await port.deleteStatus("true_status@broadcast_A");
+      await port.deleteChat("111@c.us", false);
+      await expect(port.deleteChat("111@c.us", true)).rejects.toThrow("did not accept");
+      expect(await port.getCustomerNote("111@c.us")).toBe("Pays late");
+      await port.setCustomerNote("111@c.us", "Paid");
+      expect(calls).toEqual(["delete", "clear", "note Paid"]);
+
+      const empty = new WebPort(
+        reader({
+          getChatById: async () =>
+            webChat({ getCustomerNote: async () => null } as Partial<WebChat>),
+        }),
+      );
+      expect(await empty.getCustomerNote("111@c.us")).toBeNull();
+
+      const unsupported = new WebPort(
+        reader({
+          getChatById: async () =>
+            webChat({
+              getCustomerNote: async () =>
+                Promise.reject(
+                  new TypeError(
+                    "Cannot read properties of undefined (reading 'smbNotesV1Enabled')",
+                  ),
+                ),
+            } as Partial<WebChat>),
+        }),
+      );
+      await expect(unsupported.getCustomerNote("111@c.us")).rejects.toThrow("cannot use them");
+    });
   });
 });
 

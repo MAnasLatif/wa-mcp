@@ -53,6 +53,19 @@ class FakeClient extends EventEmitter {
   readonly setStatus = vi.fn();
   readonly saveOrEditAddressbookContact = vi.fn();
   readonly deleteAddressbookContact = vi.fn();
+  readonly getChannels = vi.fn();
+  readonly searchChannels = vi.fn();
+  readonly getChannelByInviteCode = vi.fn();
+  readonly subscribeToChannel = vi.fn();
+  readonly unsubscribeFromChannel = vi.fn();
+  readonly createChannel = vi.fn();
+  readonly deleteChannel = vi.fn();
+  readonly sendChannelAdminInvite = vi.fn();
+  readonly revokeChannelAdminInvite = vi.fn();
+  readonly demoteChannelAdmin = vi.fn();
+  readonly acceptChannelAdminInvite = vi.fn();
+  readonly transferChannelOwnership = vi.fn();
+  readonly revokeStatusMessage = vi.fn();
 }
 
 function create(client = new FakeClient()) {

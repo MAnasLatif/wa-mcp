@@ -149,6 +149,18 @@ describe("account tools", () => {
       ["wa_block_contact", false, true],
       ["wa_update_my_profile", false, false],
       ["wa_save_contact", false, true],
+      ["wa_list_channels", true, false],
+      ["wa_get_channel_by_invite", true, false],
+      ["wa_get_customer_note", true, false],
+      ["wa_set_customer_note", false, false],
+      ["wa_follow_channel", false, false],
+      ["wa_create_channel", false, false],
+      ["wa_update_channel", false, false],
+      ["wa_manage_channel", false, true],
+      ["wa_post_status", false, false],
+      ["wa_post_to_channel", false, false],
+      ["wa_delete_status", false, true],
+      ["wa_delete_chat", false, true],
     ]);
   });
 
@@ -158,7 +170,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(48);
+    expect(acting).toHaveLength(60);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

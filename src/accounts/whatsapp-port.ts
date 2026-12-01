@@ -188,6 +188,15 @@ export interface InviteInfo {
   readonly size: number | null;
 }
 
+export interface ChannelView {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly muted: boolean;
+}
+
+export type ChannelAdminAction = "invite" | "revoke_invite" | "demote" | "accept" | "transfer";
+
 /** Changes to the state of a chat. A missing field stays as it is. */
 export interface ChatChanges {
   readonly archived?: boolean;
@@ -280,4 +289,32 @@ export interface WhatsAppPort {
   /** Saves a phone number in the phone's address book, or changes its name. */
   saveContact(phoneNumber: string, firstName: string, lastName: string): Promise<void>;
   deleteSavedContact(phoneNumber: string): Promise<void>;
+  /** The channels that the account follows, or found by a search. */
+  listChannels(query?: string): Promise<readonly ChannelView[]>;
+  /** @throws {NotFoundError} when the code leads to no channel */
+  getChannelByInvite(code: string): Promise<ChannelView>;
+  followChannel(channelId: string, follow: boolean): Promise<void>;
+  /** Creates a channel and returns its ID and invite link. */
+  createChannel(
+    name: string,
+    description: string | undefined,
+  ): Promise<{ readonly channelId: string; readonly inviteLink: string | null }>;
+  updateChannel(
+    channelId: string,
+    changes: { readonly name?: string; readonly description?: string },
+  ): Promise<void>;
+  /** Invites, revokes, demotes or hands over an admin, or accepts an invitation. */
+  manageChannelAdmin(
+    channelId: string,
+    action: ChannelAdminAction,
+    contactId: string | null,
+  ): Promise<void>;
+  deleteChannel(channelId: string): Promise<void>;
+  /** Deletes one of the account's own status updates. */
+  deleteStatus(messageId: string): Promise<void>;
+  /** Deletes a chat, or only clears its messages. */
+  deleteChat(chatId: string, clearOnly: boolean): Promise<void>;
+  /** The note of a WhatsApp Business account about a customer, or null. */
+  getCustomerNote(chatId: string): Promise<string | null>;
+  setCustomerNote(chatId: string, note: string): Promise<void>;
 }
