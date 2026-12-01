@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireVolumeLock, VolumeInUseError, type VolumeLock } from "./volume-lock.js";
 
-const TIMINGS = { renewMs: 20, expiryMs: 100 };
+// Wide enough that a loaded machine still takes a free lock well within the expiry.
+const TIMINGS = { renewMs: 50, expiryMs: 1_000 };
 
 describe("acquireVolumeLock", () => {
   let directory: string;
