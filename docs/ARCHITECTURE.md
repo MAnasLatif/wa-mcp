@@ -149,8 +149,9 @@ Ordinary sends and changes need a preview and the client's own prompt (decision 
 - whatsapp-web.js waits until WhatsApp's server has the message. If that takes more than 30 seconds, or any error follows the hand-over, the result is reported as unknown and recorded. The server never repeats it, and a repeat asks the client to read the chat first.
 - Files are sent from base64, up to 16 MB, as WhatsApp chooses or as a document, voice note or sticker. Requests may therefore be 24 MB, but only after the token was checked.
 - Edits are allowed only on the account's own messages; WhatsApp accepts them for 15 minutes.
+- A video sent from the packaged Chromium arrives as a video. WhatsApp Web packs it again before it uploads it, so its bytes change slightly (an MP4 of 30,382 bytes came back with 30,085); a document is sent unchanged.
 
-Measured with a real account, in its own chat: a message took 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
+Measured with a real account, in its own chat: a video of 30 KB took 1.6 seconds, a message 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
 
 ## Approval outside the conversation
 
