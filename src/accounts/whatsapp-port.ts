@@ -54,6 +54,19 @@ export interface MessageView {
     readonly name?: string;
   };
   readonly poll?: { readonly question: string; readonly options: readonly string[] };
+  readonly event?: EventView;
+}
+
+/** A WhatsApp event invitation, as it appears in a chat. */
+export interface EventView {
+  readonly name: string;
+  readonly description: string | null;
+  readonly startTime: string;
+  readonly endTime: string | null;
+  readonly location: string | null;
+  /** The WhatsApp call link of the event, if it has one. */
+  readonly callLink: string | null;
+  readonly isCanceled: boolean;
 }
 
 export interface ContactView {
@@ -107,13 +120,29 @@ export interface OutgoingLocation {
   readonly address?: string;
 }
 
-/** What to send: a text, a file with an optional caption, a poll, a location or contact cards. */
+/** An event invitation to send. */
+export interface OutgoingEvent {
+  readonly name: string;
+  readonly startTime: Date;
+  readonly endTime?: Date;
+  readonly description?: string;
+  readonly location?: string;
+}
+
+/** Whether the account goes to an event; none takes an earlier answer back. */
+export type EventResponse = "going" | "not_going" | "maybe" | "none";
+
+/** Which reactions the followers of a channel may use. */
+export type ChannelReactions = "none" | "basic" | "all";
+
+/** What to send: a text, a file with an optional caption, a poll, an event, a location or contact cards. */
 export interface SendRequest {
   readonly chatId: string;
   /** The text, or the caption of a file. */
   readonly text?: string;
   readonly file?: OutgoingFile;
   readonly poll?: OutgoingPoll;
+  readonly event?: OutgoingEvent;
   readonly location?: OutgoingLocation;
   /** Contacts to send as cards. */
   readonly contactIds?: readonly string[];
@@ -260,6 +289,7 @@ export interface WhatsAppPort {
   /** IDs of the groups that the account shares with a contact. */
   getCommonGroups(contactId: string): Promise<readonly string[]>;
   votePoll(messageId: string, options: readonly string[]): Promise<void>;
+  respondToEvent(messageId: string, response: EventResponse): Promise<void>;
   /** Pins a message for the given time, or unpins it with null. */
   pinMessage(messageId: string, durationSeconds: number | null): Promise<void>;
   /** @throws {AccountError} when the chat is not a group or the account is not allowed */
@@ -301,7 +331,12 @@ export interface WhatsAppPort {
   ): Promise<{ readonly channelId: string; readonly inviteLink: string | null }>;
   updateChannel(
     channelId: string,
-    changes: { readonly name?: string; readonly description?: string },
+    changes: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly picture?: OutgoingFile;
+      readonly reactions?: ChannelReactions;
+    },
   ): Promise<void>;
   /** Invites, revokes, demotes or hands over an admin, or accepts an invitation. */
   manageChannelAdmin(

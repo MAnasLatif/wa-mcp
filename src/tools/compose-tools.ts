@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AccountManager } from "../accounts/account-manager.js";
-import type { SendRequest } from "../accounts/whatsapp-port.js";
+import { AccountError } from "../accounts/errors.js";
+import type { OutgoingEvent, SendRequest } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
@@ -22,10 +23,36 @@ const allowRepeat = z
   .default(false)
   .describe("Send again even though the same went to the same chat in the last 10 minutes");
 
+const eventTime = z.iso
+  .datetime({ offset: true })
+  .describe("Date and time with its offset, such as 2026-12-24T18:30:00+05:00");
+
+/** Checks the order of the times, because WhatsApp shows an event that ends before it starts. */
+function eventDetails(details: {
+  name: string;
+  start_time: string;
+  end_time?: string | undefined;
+  description?: string | undefined;
+  location?: string | undefined;
+}): OutgoingEvent {
+  const startTime = new Date(details.start_time);
+  const endTime = details.end_time === undefined ? undefined : new Date(details.end_time);
+  if (endTime !== undefined && endTime <= startTime) {
+    throw new AccountError("The end_time must be after the start_time.");
+  }
+  return {
+    name: details.name,
+    startTime,
+    ...(endTime === undefined ? {} : { endTime }),
+    ...(details.description === undefined ? {} : { description: details.description }),
+    ...(details.location === undefined ? {} : { location: details.location }),
+  };
+}
+
 /** WhatsApp pins for one day, one week or one month. */
 const PIN_SECONDS = { "1": 86_400, "7": 604_800, "30": 2_592_000 } as const;
 
-/** Sends polls, locations and contact cards, and votes, pins and labels. */
+/** Sends polls, events, locations and contact cards, and votes, answers, pins and labels. */
 export function registerComposeTools(
   manager: AccountManager,
   journal: SendJournal,
@@ -154,6 +181,55 @@ export function registerComposeTools(
         runTool("wa_vote_poll", logger, async () => {
           await manager.port(input.account_id).votePoll(input.message_id, input.options);
           return jsonResult({ status: input.options.length === 0 ? "vote_removed" : "voted" });
+        }),
+    );
+
+    server.registerTool(
+      "wa_send_event",
+      {
+        title: "Send a WhatsApp event",
+        description:
+          "Sends an event invitation to a chat that the account already has. Members can answer whether they go. Show the owner the name, the times and the place first.",
+        inputSchema: z.strictObject({
+          account_id: accountId,
+          chat_id: chatId,
+          name: z.string().trim().min(1).max(100),
+          start_time: eventTime,
+          end_time: eventTime.optional(),
+          description: z.string().max(2048).optional(),
+          location: z.string().min(1).max(200).optional().describe("The place, as text"),
+          allow_repeat: allowRepeat,
+        }),
+        annotations: SENDS,
+      },
+      (input) =>
+        runTool("wa_send_event", logger, () =>
+          send("wa_send_event", input, {
+            chatId: input.chat_id,
+            event: eventDetails(input),
+          }),
+        ),
+    );
+
+    server.registerTool(
+      "wa_respond_to_event",
+      {
+        title: "Answer a WhatsApp event",
+        description:
+          "Answers an event invitation: going, not going or maybe, or takes an earlier answer back with none.",
+        inputSchema: z.strictObject({
+          account_id: accountId,
+          message_id: messageId,
+          response: z.enum(["going", "not_going", "maybe", "none"]),
+        }),
+        annotations: CHANGES,
+      },
+      (input) =>
+        runTool("wa_respond_to_event", logger, async () => {
+          await manager.port(input.account_id).respondToEvent(input.message_id, input.response);
+          return jsonResult({
+            status: input.response === "none" ? "response_removed" : "answered",
+          });
         }),
     );
 

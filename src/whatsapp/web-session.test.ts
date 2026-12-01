@@ -66,6 +66,7 @@ class FakeClient extends EventEmitter {
   readonly acceptChannelAdminInvite = vi.fn();
   readonly transferChannelOwnership = vi.fn();
   readonly revokeStatusMessage = vi.fn();
+  readonly sendResponseToScheduledEvent = vi.fn();
 }
 
 function create(client = new FakeClient()) {
