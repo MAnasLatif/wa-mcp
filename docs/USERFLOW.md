@@ -2,16 +2,16 @@
 
 The journeys of the owner and of a client that calls the server. Requirements are in [SRS.md](SRS.md), and the design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Implemented:** starting the server, connecting a client with a token, signing in to WhatsApp with a QR code, keeping the accounts across restarts, and reading. **Planned:** every other journey.
+Every journey is implemented. What was tried with which client is in the README and in [#25](https://github.com/MAnasLatif/wa-mcp/issues/25).
 
-## Start the server (implemented)
+## Start the server
 
-1. On a server with Docker and a domain, the owner downloads `compose.yaml` and `.env.example` from the latest release, as `compose.yaml` and `.env`, and fills in `.env`.
+1. On a server with Docker and a domain, the owner downloads `compose.yaml`, `chromium-seccomp.json` and `env.example` from the latest release, the last one as `.env`, and fills it in.
 2. The owner runs `docker compose up --detach`. Compose pulls the published image and Caddy, and Caddy gets the certificate. The server runs only in its Docker image. A developer builds from the source with `compose.dev.yaml` instead.
 3. The server starts, or lists every problem by variable name and ends with exit code 1.
 4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 
-## Connect a client (implemented, not yet tested with ChatGPT, Codex and Claude Code)
+## Connect a client
 
 1. The owner adds the address of the server to an MCP client.
 2. The client registers itself and opens the consent page in the owner's browser. A client that cannot use OAuth sends the static token instead, and steps 3 and 4 do not apply.
@@ -19,7 +19,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 4. The client gets its own tokens, sees only the tools it may use, and renews its tokens by itself.
 5. The owner asks a managing client to list or disconnect clients. A disconnected client must ask again.
 
-## Connect a WhatsApp account (implemented)
+## Connect a WhatsApp account
 
 ```mermaid
 sequenceDiagram
@@ -43,14 +43,14 @@ sequenceDiagram
 
 The link opens a page that shows the current QR code and updates itself until the account is signed in; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
-## Read (chats, messages, contacts and files implemented, permissions planned)
+## Read
 
-1. The client asks for chats, messages, contacts or files of an account, and names the account.
-2. The server checks the permissions of the client.
+1. The client asks for chats, messages, contacts or files of an account. It names the account, or leaves it out to use its own default account.
+2. The server checks that the client may use the account.
 3. The server returns text unchanged, marked as untrusted data, and files as short-lived links or unmodified content.
 4. When a chat has no older messages yet, the server asks the phone for them and says so.
 
-## Send and change (implemented, permissions for each client planned)
+## Send and change
 
 ```mermaid
 flowchart TD
@@ -70,15 +70,22 @@ flowchart TD
 
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
-## Session expires (implemented)
+## Session expires
 
 1. The server notices that an account is disconnected. After a lost connection or a failed start it tries again by itself, up to five times, and `wa_list_accounts` shows when.
 2. If WhatsApp has revoked the session, or WhatsApp Web was opened elsewhere, it does not try again, and the next call for that account says what to do.
 3. The client requests a new QR code or pairing code, and the owner signs in.
 4. Other accounts keep working.
 
-## Rename, disconnect or remove an account (implemented)
+## Rename, disconnect or remove an account
 
 - **Rename** changes the owner's name for the account.
 - **Disconnect** stops the account and keeps its session, so that it can reconnect without a QR code.
 - **Remove** needs approval outside the conversation. It logs the account out and deletes its session from the volume. An account that is not connected cannot be logged out, so the owner also removes it on the phone under Linked devices.
+
+## Update, back up and move the server
+
+1. The owner reads the release notes, downloads the named files again, and runs the update command. The accounts and clients stay.
+2. To go back, the owner sets the earlier version in `IMAGE` and runs the same command.
+3. For a backup, the owner stops the server for a moment and copies the volume into one file.
+4. To move, the owner stops the old server, restores that file on the new one before its first start, and points the domain at it.

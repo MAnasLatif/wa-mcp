@@ -48,6 +48,8 @@ jobs:
             echo "::error::The tag $TAG does not match version $version in package.json."
             exit 1
           fi
+          # Checked before anything is published, because the notes of the release need it.
+          .github/scripts/changelog-section.sh "$version" > /dev/null
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -174,7 +176,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Create the release with generated notes
+      - name: Create the release with its part of the changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -182,22 +184,17 @@ jobs:
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           version="${TAG#v}"
-          notes="$(cat <<EOF
-          ## Docker image
-
-          \`\`\`bash
-          docker pull ${IMAGE}:${version}
-          \`\`\`
-
-          For \`linux/amd64\` and \`linux/arm64\`. Digest: \`${DIGEST}\`.
-
-          To run it on your own server, download \`compose.yaml\`, \`chromium-seccomp.json\` and
-          \`env.example\` below and
-          follow [Run your own server](https://github.com/${REPOSITORY}#run-your-own-server).
-          EOF
-          )"
+          {
+            .github/scripts/changelog-section.sh "$version"
+            echo
+            echo "## Run it"
+            echo
+            echo "Image \`${IMAGE}:${version}\` for \`linux/amd64\` and \`linux/arm64\`, digest \`${DIGEST}\`."
+            echo
+            echo "Download \`compose.yaml\`, \`chromium-seccomp.json\` and \`env.example\` below, and follow [Run your own server](https://github.com/${REPOSITORY}#run-your-own-server)."
+          } > "$RUNNER_TEMP/notes.md"
           # GitHub drops the leading dot of a release file, so .env.example is attached as env.example.
           cp .env.example env.example
           gh release create "$TAG" compose.yaml chromium-seccomp.json env.example \
             --repo "$REPOSITORY" --verify-tag \
-            --title "$TAG" --notes "$notes" --generate-notes
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

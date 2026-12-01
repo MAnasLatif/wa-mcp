@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth works with the official MCP client SDK, and was not tested with ChatGPT, Codex and Claude Code yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.2, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account, and Claude Desktop with the access token. OAuth was tested with the official MCP client SDK and in Chromium, and not yet with ChatGPT, Codex and Claude Code. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -20,7 +20,7 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 
 ## Run your own server
 
-Every release publishes the image `ghcr.io/manaslatif/wa-mcp` on the GitHub Container Registry, for `linux/amd64` and `linux/arm64`. It is public, so no sign-in is needed. Its tags are the version, such as `0.1.0`, the minor version, such as `0.1`, and `latest`.
+Every release publishes the image `ghcr.io/manaslatif/wa-mcp` on the GitHub Container Registry, for `linux/amd64` and `linux/arm64`. It is public, so no sign-in is needed. Its tags are the version, such as `0.2.0`, the minor version, such as `0.2`, and `latest`.
 
 This guide runs it on any Linux server with Docker, in about 15 minutes. You need only three files, `compose.yaml`, `chromium-seccomp.json` and `.env`: no source code, no Node.js and no browser. You also need a domain or subdomain that you can point at the server, and a phone with WhatsApp for each account.
 
@@ -70,7 +70,7 @@ curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download
 chmod 600 .env
 ```
 
-`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.1.0`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
+`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.2.0`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
 
 <details>
 <summary><code>compose.yaml</code></summary>
@@ -91,7 +91,7 @@ chmod 600 .env
 services:
   wa-mcp:
     # The latest release by default. Pin a version with IMAGE, such as
-    # ghcr.io/manaslatif/wa-mcp:0.1.0.
+    # ghcr.io/manaslatif/wa-mcp:0.2.0.
     image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
     env_file: .env
     ports:
@@ -153,9 +153,9 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 |---|---|---|
 | `NODE_ENV` | `production` | Runs the server for a public address |
 | `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
-| `MCP_ACCESS_TOKEN` | The access token | Every MCP client sends it. Anyone who has it can read and send your messages |
-| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions on a page that no client can open for you. Never give it to a client. Without it, those actions are refused |
-| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.1.0`, to stay on it |
+| `MCP_ACCESS_TOKEN` | The access token | For clients that cannot use OAuth. Anyone who has it can read and send your messages |
+| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, those actions are refused and OAuth is off |
+| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.0`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
 | `PORT` | Empty | 3000, inside the machine |
 | `TUNNEL_TOKEN` | Empty | Only for a test on a computer |
@@ -175,7 +175,7 @@ docker compose ps
 curl https://wa.example.com/health
 ```
 
-`docker compose ps` shows `wa-mcp` as `healthy`, and `curl` prints `{"status":"ok"}`. The first certificate can take a minute. To check where the image comes from, run `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --owner MAnasLatif`.
+`docker compose ps` shows `wa-mcp` as `healthy`, and `curl` prints `{"status":"ok"}`. The first certificate can take a minute. To check where the image comes from, run `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --repo MAnasLatif/wa-mcp`.
 
 ### 9. Connect a client
 
@@ -184,33 +184,36 @@ Every client needs the address `https://wa.example.com/mcp`. There are two ways 
 - **OAuth**, for clients that support it. Add only the address. The client opens a page on your server, where you choose its accounts and what it may do, and allow it with the owner password. Check that the page is on your own address before you type it.
 - **Access token**, for every other client. Send the header `Authorization: Bearer` followed by your access token. It may use every tool for every account, so prefer OAuth.
 
-**Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter:
+**Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter the name WhatsApp and the URL `https://wa.example.com/mcp`. Then choose one way:
 
-| Field | Value |
-|---|---|
-| Name | WhatsApp |
-| Remote MCP server URL | `https://wa.example.com/mcp` |
-| Authentication | No sign in |
-| Request header `authorization` | `Bearer ` followed by your access token |
+| Setting | With OAuth | With the access token |
+|---|---|---|
+| Authentication | Sign in now | No sign in |
+| OAuth client | Register automatically | Not shown |
+| Request headers | None | `authorization` with `Bearer ` and your access token |
 
-See [Claude's guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp).
+Choose **Register automatically**, because the server does not know clients by a published identity. In a Team or Enterprise plan, an owner adds the connector under **Organization settings**. See [Claude's guide](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp).
 
-**Claude Code.**
+**Claude Code.** Add the server, then run `/mcp` inside Claude Code and sign in:
 
 ```bash
-claude mcp add --transport http whatsapp https://wa.example.com/mcp \
-  --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
+claude mcp add --transport http whatsapp https://wa.example.com/mcp
 ```
 
-**Codex.** Add the server to `~/.codex/config.toml`, and set the environment variable `WA_MCP_TOKEN` to your access token:
+With the access token instead, add `--header "Authorization: Bearer YOUR_ACCESS_TOKEN"` at the end. See [its guide](https://code.claude.com/docs/en/mcp).
+
+**Codex.** Add the server to `~/.codex/config.toml`, then run `codex mcp login whatsapp`:
 
 ```toml
 [mcp_servers.whatsapp]
 url = "https://wa.example.com/mcp"
-bearer_token_env_var = "WA_MCP_TOKEN"
 ```
 
-**ChatGPT** accepts no access token, so connect it with OAuth: add only the address. This was not tested yet ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)).
+With the access token instead, add `bearer_token_env_var = "WA_MCP_TOKEN"` and set that environment variable to your token before you start Codex. See [its guide](https://developers.openai.com/codex/mcp).
+
+**ChatGPT** accepts no access token. Add a custom MCP server with the URL and OAuth. Where that is, and whether your plan may use tools that write, changes: see [OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode).
+
+These steps come from each client's own guide. Only Claude Desktop with the access token was tried with this server so far ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)).
 
 To see or disconnect the clients that you allowed, ask a client that may manage: *"List my connected clients"*.
 
@@ -228,31 +231,42 @@ Run these in the folder with `compose.yaml`.
 
 | Task | Command |
 |---|---|
-| Update to the latest release | `docker compose pull && docker compose up --detach` |
+| Update to the latest release | `docker compose pull && docker compose up --detach --remove-orphans` |
 | See the status | `docker compose ps` |
 | Follow the logs | `docker compose logs --follow wa-mcp` |
-| Restart | `docker compose restart` |
+| Apply a change in `.env` | `docker compose up --detach` |
+| Restart, without reading `.env` again | `docker compose restart` |
 | Stop | `docker compose down` |
 | Remove old images after an update | `docker image prune --force` |
 
-**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml`, `chromium-seccomp.json` or `env.example` changed. Then download the first two again, and add any new setting to your `.env`; never overwrite `.env`.
+**Updates** keep the accounts, because they live in the volume `sessions`. Before you update, read the [release notes](https://github.com/MAnasLatif/wa-mcp/releases). When they name `compose.yaml` or `chromium-seccomp.json`, download both again as in step 5. Add any new setting to your `.env` by hand, and never overwrite it.
 
-**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1` follows the fixes of 0.1. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2` follows the fixes of 0.2. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+
+**From 0.1 to 0.2.** The HTTPS service was renamed and the profiles `https` and `tunnel` are gone. Download `compose.yaml` and `chromium-seccomp.json` again as in step 5, and run the update command as written above: without `--remove-orphans`, the old service keeps ports 80 and 443 and the new one cannot start. The accounts stay. If you built from the source, use `compose.dev.yaml` or `compose.tunnel.yaml` from now on.
 
 **More accounts** need more memory. Set `MEMORY` in `.env`, such as `MEMORY=3g`, and run `docker compose up --detach`.
 
 ### Backups
 
-The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, stop the server for a moment:
+The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, clients and sessions, stop the server for a moment:
 
 ```bash
-mkdir -p backup
 docker compose stop wa-mcp
-docker compose run --rm --no-deps -v "$PWD/backup:/backup" --entrypoint tar wa-mcp -czf /backup/sessions.tar.gz -C /data .
+(umask 077; docker compose run --rm --no-deps -T --entrypoint tar wa-mcp \
+  -cz -C /data --exclude ./server.lock . > sessions.tar.gz)
 docker compose start wa-mcp
+tar -tzf sessions.tar.gz > /dev/null && echo "The backup can be read"
 ```
 
-To restore, stop the server, run the same command with `-xzf` in place of `-czf`, and start it again. A backup holds the sign-in of every account, so keep it as private as a password. Never run two servers with the same accounts, because WhatsApp then disconnects one of them.
+To restore, or to move to another server, set up steps 1 to 6 there, copy `sessions.tar.gz` and your `.env` into the folder, and run this **before the first start**:
+
+```bash
+docker compose run --rm --no-deps -T --entrypoint tar wa-mcp -xz -C /data < sessions.tar.gz
+docker compose up --detach
+```
+
+A backup holds the sign-in of every account, so keep it as private as a password, outside the server. Stop the old server first: never run two servers with the same accounts, because WhatsApp then disconnects one of them.
 
 ### Troubleshooting
 
@@ -262,7 +276,12 @@ First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the
 |---|---|
 | `https://wa.example.com` gives a certificate or connection error | The `A` record does not point at the server yet, or ports 80 and 443 are closed. `docker compose logs caddy` says why the certificate failed. With Cloudflare, the record must be **DNS only** |
 | `wa-mcp` restarts, and its log says `Invalid configuration` | The log names the setting. `PUBLIC_URL` must start with `https://` and have no path, the token needs at least 32 characters, and the owner password at least 12. Fix `.env`, then `docker compose up --detach` |
-| The client gets `401` | The token is wrong, or the header misses the word `Bearer ` before it |
+| The client gets `401` | With the access token: it is wrong, or the header misses the word `Bearer ` before it. With OAuth: the client was disconnected, so connect it again |
+| The client offers no sign-in, or OAuth answers `404` | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
+| The client cannot register | It may use only a published identity. Choose **Register automatically** where the client asks |
+| The consent page says too many wrong passwords | Wait 15 minutes. Approvals are counted apart and still work |
+| A tool is missing | The owner did not allow it for this client. Connect the client again and choose more |
+| Caddy cannot start, and Docker says `port is already allocated` | Something else uses port 80 or 443. After an update from 0.1, run `docker compose up --detach --remove-orphans` |
 | The client gets `403` | The client uses another address than `PUBLIC_URL` |
 | The log says `Another server uses this data volume` | Another copy of the server uses the same volume. Stop it. After a crash, the lock expires by itself within 20 seconds |
 | Accounts disconnect, or `docker compose ps` shows the exit code 137 | The server ran out of memory. Raise `MEMORY`, or use a larger server |

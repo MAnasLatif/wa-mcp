@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, delivering files, sending and changes, and approval outside the conversation. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+Everything described here is implemented. What was measured or tried is named as such; what was tried with which client is in the README and in [#25](https://github.com/MAnasLatif/wa-mcp/issues/25).
 
 ## Overview
 
@@ -228,7 +228,7 @@ flowchart TD
 
 Measured with the Docker image and one processor, for an account signed in with a phone: after `docker compose down` and `up`, it was connected again 17 seconds after the start. After the server process was killed, Docker restarted the container and the account was connected again after 37 seconds, of which about 20 were the wait for the old lock. Neither needed a new QR code. A second container on the same volume refused to start after 20 seconds, with exit code 1.
 
-Backups are snapshots of the volume or the disk, made by the host. To move a server, stop it, copy the volume, and start the server on the new host.
+Backups are snapshots of the disk, made by the host, or one archive that `tar` writes through a pipe from the stopped container. A pipe, because the server's user cannot write into a folder of the host that belongs to root. To move a server, stop it and restore the archive into the new server's volume before its first start.
 
 ## Sending
 
@@ -598,10 +598,11 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (decision D32):
 flowchart LR
     tag["Tag vX.Y.Z"] --> verify["Check the tag against package.json, then pnpm verify and audit"]
     verify --> publish["Build amd64 and arm64, push to ghcr.io/manaslatif/wa-mcp, attest provenance"]
-    publish --> release["GitHub release with generated notes, compose.yaml and env.example"]
+    publish --> release["GitHub release with its part of the changelog and the three files"]
 ```
 
-- The release carries `compose.yaml` and `.env.example` of its tag, so `releases/latest/download/` always gives the files that match the latest image. GitHub drops the leading dot of a release file, so `.env.example` is attached as `env.example`.
+- The notes are the part of `CHANGELOG.md` for the version, and a missing part fails before anything is published.
+- The release carries `compose.yaml`, `chromium-seccomp.json` and `.env.example` of its tag, so `releases/latest/download/` always gives the files that match the latest image. GitHub drops the leading dot of a release file, so `.env.example` is attached as `env.example`.
 - A tag that differs from the version in `package.json` fails before anything is built, and nothing is pushed unless the verification passes.
 - The image gets the tags `X.Y.Z`, `X.Y` and `latest`, an SBOM, and signed build provenance. Its labels link the package to this repository.
 - Every job starts without permissions and gets only what it needs: `packages: write`, `id-token: write` and `attestations: write` to publish, and `contents: write` to create the release. Actions are pinned to commit SHAs, and the tag reaches the shell only through an environment variable.
@@ -619,6 +620,12 @@ flowchart LR
 | Unfinished send | Report it as unknown, and let the owner check the chat |
 
 Restoring a backup of the volume was tested, as described under Public servers. Rolling back the image does not roll back the volume, so a release must be able to read the files of the version before it.
+
+Tried with throwaway projects before v0.2.0, with the published 0.1.0 and an account that was not signed in:
+
+- From 0.1.0 to 0.2.0 with `docker compose up --detach --remove-orphans`: the account stayed and HTTPS answered. Without `--remove-orphans`, the service `https` of 0.1.0 kept port 80 and Caddy could not start.
+- Back to 0.1.0 with `IMAGE`, and forward again: the account stayed both times. 0.1.0 ignores `oauth.json`, so OAuth clients do not work there.
+- A backup through a pipe, restored into a new volume before the first start: the account was there, with modes 700 and 600. Mounting a folder of root, as the guide said before, failed.
 
 ## Verification
 
