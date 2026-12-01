@@ -65,7 +65,7 @@ Make a folder and download the Compose file and the example settings of the late
 ```bash
 mkdir -p ~/wa-mcp && cd ~/wa-mcp
 curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/compose.yaml
-curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/.env.example
+curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/env.example
 chmod 600 .env
 ```
 
@@ -76,7 +76,7 @@ For a fixed version, replace `latest/download` with `download/v0.1.0`. You can a
 
 ```yaml
 # Runs the published image on a server, with HTTPS. It needs no source code: download this
-# file and .env.example from the latest release, as the README describes, then start it:
+# file and env.example, as .env, from the latest release, as the README describes, then start it:
 #   docker compose up --detach
 #
 # Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its
@@ -226,7 +226,7 @@ Run these in the folder with `compose.yaml`.
 | Stop | `docker compose down` |
 | Remove old images after an update | `docker image prune --force` |
 
-**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml` or `.env.example` changed. Then download `compose.yaml` again, and add any new setting to your `.env`; never overwrite `.env`.
+**Updates** keep the accounts, because they live in the volume `sessions`. The release notes say when `compose.yaml` or `env.example` changed. Then download `compose.yaml` again, and add any new setting to your `.env`; never overwrite `.env`.
 
 **Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.1` follows the fixes of 0.1. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
 

@@ -7,7 +7,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 ### Added
 
 - A step-by-step guide to run the published image on your own server
-- `compose.yaml` and `.env.example` attached to every release
+- `compose.yaml` and `.env.example`, as `env.example`, attached to every release
 - `compose.dev.yaml` for development and `compose.tunnel.yaml` for a test with Claude
 
 ### Changed
