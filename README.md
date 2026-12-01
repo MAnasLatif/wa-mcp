@@ -88,6 +88,50 @@ The image brings its own Chromium, and `DATA_DIRECTORY` from `.env` is replaced 
 
 Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
 
+## Deploy on a server
+
+Any Linux server with Docker works, such as Amazon EC2, Google Compute Engine or another provider.
+
+1. **Choose a size.** Plan about 700 MB of memory for each connected account and 100 MB for the server. A server with 2 GB, such as EC2 `t3.small` or Compute Engine `e2-small`, fits two accounts.
+2. **Open ports 80 and 443** to the internet, in the EC2 security group or the Compute Engine firewall. Port 80 is needed for the certificate and redirects to 443.
+3. **Point a domain** at the server's public address with an `A` record, for example `wa.example.com`.
+4. **Install Docker** with the Compose plugin, following [Docker's guide](https://docs.docker.com/engine/install/) for the server's system.
+5. **Set up and start:**
+
+   ```bash
+   git clone https://github.com/MAnasLatif/wa-mcp.git
+   cd wa-mcp
+   cp .env.example .env
+   ```
+
+   In `.env`, set `NODE_ENV=production`, `PUBLIC_URL=https://wa.example.com` and `MCP_ACCESS_TOKEN` to the output of `openssl rand -hex 32`. Then start the server together with Caddy, which gets and renews the certificate:
+
+   ```bash
+   docker compose --profile https up --detach --build
+   ```
+
+6. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`, then connect your MCP client to `https://wa.example.com/mcp` with your token.
+
+| Task | Command |
+|---|---|
+| Update | `git pull && docker compose --profile https up --detach --build` |
+| Logs | `docker compose logs --follow wa-mcp` |
+| Roll back | `git checkout <previous tag or commit>`, then the update command |
+| Stop | `docker compose --profile https down` |
+
+Updates and rollbacks keep the accounts, because they live in the volume `sessions`.
+
+**Backups.** The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, stop the server for a moment:
+
+```bash
+mkdir -p backup
+docker compose stop wa-mcp
+docker compose run --rm --no-deps -v "$PWD/backup:/backup" --entrypoint tar wa-mcp -czf /backup/sessions.tar.gz -C /data .
+docker compose start wa-mcp
+```
+
+To restore, stop the server, run the same command with `-xzf` in place of `-czf`, and start it again. A backup holds the sign-in of every account, so keep it as private as a password. Never run two servers with the same accounts, because WhatsApp then disconnects one of them.
+
 ## Commands
 
 | Task | Command |

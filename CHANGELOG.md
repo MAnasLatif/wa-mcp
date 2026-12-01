@@ -13,6 +13,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Several WhatsApp accounts, each with its own browser, that sign in with a QR code
 - Docker image and Compose file
 - Accounts and sessions kept on the data volume, and connected again after a restart
+- HTTPS through Caddy with the Compose profile `https`, and a guide for any Docker server
 
 ### Removed
 

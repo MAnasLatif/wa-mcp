@@ -142,6 +142,26 @@ Measured with the Docker image and one processor, for one account signed in with
 
 Plan about 700 MB for each connected account, plus about 100 MB for the server, and set `MEMORY` to match. The default fits two accounts.
 
+### Public servers
+
+On a server, Compose starts Caddy too, with the profile `https` (decision D24). Caddy's `reverse-proxy` command takes its address from `PUBLIC_URL`, gets a certificate from Let's Encrypt, renews it, and redirects HTTP to HTTPS. It keeps the Host header, so the server's host check still applies. Certificates stay in the volume `certificates`. Caddy waits until the server is healthy.
+
+```mermaid
+flowchart LR
+    client["MCP client"] -->|"HTTPS 443"| caddy["Caddy, profile https"]
+    caddy -->|"HTTP, Compose network"| server["wa-mcp"]
+    server --> sessions[("Volume sessions")]
+    caddy --> certificates[("Volume certificates")]
+```
+
+Tested on one machine with `PUBLIC_URL=https://localhost` and `NODE_ENV=production`, where Caddy uses its own local authority instead of Let's Encrypt:
+
+- `/health` answered 200 and `/mcp` answered 401 without a token. HTTP redirected with 308.
+- An MCP client connected over HTTPS in 236 ms and received a QR code.
+- After `down` and `up`, Caddy used the stored certificate.
+
+A backup made with `tar` from the stopped container was 91 MB for one account. After the volume was deleted and the backup restored, the account was connected again in 18 seconds, without a QR code.
+
 ## Recovery
 
 | Event | Recovery |
@@ -152,7 +172,7 @@ Plan about 700 MB for each connected account, plus about 100 MB for the server, 
 | Lost volume | Restore the latest snapshot, or connect every account again |
 | Unfinished send | Report it as unknown, and let the owner check the chat |
 
-Restoring a snapshot of the volume must be tested before the first release. Rolling back the image does not roll back the volume, so a release must be able to read the files of the version before it.
+Restoring a backup of the volume was tested, as described under Public servers. Rolling back the image does not roll back the volume, so a release must be able to read the files of the version before it.
 
 ## Verification
 
