@@ -1,5 +1,5 @@
 # Runs the published image on a server, with HTTPS. It needs no source code: download this
-# file and .env.example from the latest release, as the README describes, then start it:
+# file and env.example, as .env, from the latest release, as the README describes, then start it:
 #   docker compose up --detach
 #
 # Caddy answers on ports 80 and 443 at the host of PUBLIC_URL, and gets and renews its

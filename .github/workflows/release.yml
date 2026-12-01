@@ -191,9 +191,11 @@ jobs:
 
           For \`linux/amd64\` and \`linux/arm64\`. Digest: \`${DIGEST}\`.
 
-          To run it on your own server, download \`compose.yaml\` and \`.env.example\` below and
+          To run it on your own server, download \`compose.yaml\` and \`env.example\` below and
           follow [Run your own server](https://github.com/${REPOSITORY}#run-your-own-server).
           EOF
           )"
-          gh release create "$TAG" compose.yaml .env.example --repo "$REPOSITORY" --verify-tag \
+          # GitHub drops the leading dot of a release file, so .env.example is attached as env.example.
+          cp .env.example env.example
+          gh release create "$TAG" compose.yaml env.example --repo "$REPOSITORY" --verify-tag \
             --title "$TAG" --notes "$notes" --generate-notes
