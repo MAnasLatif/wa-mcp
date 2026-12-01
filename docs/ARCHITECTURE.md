@@ -162,6 +162,17 @@ Tested on one machine with `PUBLIC_URL=https://localhost` and `NODE_ENV=producti
 
 A backup made with `tar` from the stopped container was 91 MB for one account. After the volume was deleted and the backup restored, the account was connected again in 18 seconds, without a QR code.
 
+### Testing on a computer behind a Cloudflare Tunnel
+
+The server is meant to run on a public server, as above. The tunnel is only for testing on the owner's computer. Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS on port 443, so a server on `localhost` cannot be used. With the profile `tunnel`, Compose starts `cloudflared` next to the server (decision D26). It connects out to Cloudflare, so the computer needs no open port, and Cloudflare answers HTTPS at the tunnel's hostname. `cloudflared` reads only `TUNNEL_TOKEN` and `TUNNEL_URL` from its environment, and sends every request to `http://wa-mcp:3000`. The server still checks the host and the token.
+
+```mermaid
+flowchart LR
+    claude["Claude, from Anthropic's cloud"] -->|"HTTPS"| edge["Cloudflare, wa.example.com"]
+    edge -->|"Outbound tunnel"| cloudflared["cloudflared, profile tunnel"]
+    cloudflared -->|"HTTP, Compose network"| server["wa-mcp"]
+```
+
 ## Recovery
 
 | Event | Recovery |

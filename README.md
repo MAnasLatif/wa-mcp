@@ -122,6 +122,44 @@ docker compose start wa-mcp
 
 To restore, stop the server, run the same command with `-xzf` in place of `-czf`, and start it again. A backup holds the sign-in of every account, so keep it as private as a password. Never run two servers with the same accounts, because WhatsApp then disconnects one of them.
 
+## Test on your computer with a Cloudflare Tunnel
+
+For daily use, deploy on a server as described above. To test with Claude on your own computer first, publish the local server through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). Claude's custom connectors reach a server from Anthropic's cloud, over HTTPS, so `localhost` alone is not enough. The tunnel needs no open ports, but you need a domain on Cloudflare.
+
+1. **Create the tunnel** with the official `cloudflared` image. The login opens a Cloudflare page where you choose your domain; its certificate stays in `~/.cloudflared`.
+
+   ```bash
+   mkdir -p ~/.cloudflared
+   cloudflared() { docker run --rm -v "$HOME/.cloudflared:/home/nonroot/.cloudflared" cloudflare/cloudflared:2026.11.2 "$@"; }
+   cloudflared tunnel login
+   cloudflared tunnel create wa-mcp
+   cloudflared tunnel route dns wa-mcp wa.example.com
+   ```
+
+2. **Fill in `.env`**: `PUBLIC_URL=https://wa.example.com`, and `TUNNEL_TOKEN` set to the output of `cloudflared tunnel token wa-mcp`. Keep `NODE_ENV=development` to also reach the server at `http://localhost:3000`.
+3. **Start** the server together with the tunnel:
+
+   ```bash
+   docker compose --profile tunnel up --detach --build
+   ```
+
+4. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`.
+
+While the tunnel runs, the server is reachable from the internet, protected by its token. Stop it when the test is done, with `docker compose --profile tunnel down`.
+
+## Connect Claude Desktop
+
+Use the address of your server, or of your tunnel while testing. In Claude Desktop, open **Customize → Connectors**, choose **Add → Add custom connector**, and enter:
+
+| Field | Value |
+|---|---|
+| Name | WhatsApp |
+| Remote MCP server URL | `https://wa.example.com/mcp` |
+| Authentication | No sign in |
+| Request header `authorization` | `Bearer ` followed by `MCP_ACCESS_TOKEN` |
+
+Claude then lists the WhatsApp tools. Ask it to add and connect an account, and scan the QR code that it shows. See [Claude's guide to custom connectors](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp).
+
 ## Commands
 
 | Task | Command |

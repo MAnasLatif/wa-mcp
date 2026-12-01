@@ -4,6 +4,10 @@
 # On a server, start it with the profile "https": Caddy then answers on ports 80 and 443 at
 # the host of PUBLIC_URL, and gets and renews its certificate by itself.
 #   docker compose --profile https up --detach --build
+#
+# Only to test on a computer without open ports, use the profile "tunnel" instead: cloudflared
+# publishes the server at the hostname of a Cloudflare Tunnel, whose token is TUNNEL_TOKEN.
+#   docker compose --profile tunnel up --detach --build
 services:
   wa-mcp:
     build: .
@@ -40,6 +44,21 @@ services:
     depends_on:
       wa-mcp:
         condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    profiles: [tunnel]
+    # Only the tunnel token is passed, from .env, and never as a command argument.
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      TUNNEL_URL: http://wa-mcp:${PORT:-3000}
+    command: [tunnel, --no-autoupdate, run]
+    depends_on:
+      wa-mcp:
+        condition: service_healthy
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
