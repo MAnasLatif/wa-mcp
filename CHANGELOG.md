@@ -23,6 +23,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Message details, profile pictures, pins, status updates, labels, blocked contacts and common groups; polls, locations, contact cards and votes
 - Groups, invites, members, blocking, saved contacts and the own profile, with approval for the actions that affect other people
 - Channels, status posts, chat deletion and customer notes, and a map of every library method to its tool, checked by a test
+- Releases from version tags, with a public Docker image for amd64 and arm64 on the GitHub Container Registry
 
 ### Removed
 

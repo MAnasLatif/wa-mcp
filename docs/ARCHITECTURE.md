@@ -441,6 +441,23 @@ flowchart LR
     cloudflared -->|"HTTP, Compose network"| server["wa-mcp"]
 ```
 
+### Releases
+
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (decision D32):
+
+```mermaid
+flowchart LR
+    tag["Tag vX.Y.Z"] --> verify["Check the tag against package.json, then pnpm verify and audit"]
+    verify --> publish["Build amd64 and arm64, push to ghcr.io/manaslatif/wa-mcp, attest provenance"]
+    publish --> release["GitHub release with generated notes and the pull command"]
+```
+
+- A tag that differs from the version in `package.json` fails before anything is built, and nothing is pushed unless the verification passes.
+- The image gets the tags `X.Y.Z`, `X.Y` and `latest`, an SBOM, and signed build provenance. Its labels link the package to this repository.
+- Every job starts without permissions and gets only what it needs: `packages: write`, `id-token: write` and `attestations: write` to publish, and `contents: write` to create the release. Actions are pinned to commit SHAs, and the tag reaches the shell only through an environment variable.
+- A pull request that changes the `Dockerfile`, the dependencies or the workflow builds both architectures without pushing.
+- A new package on the GitHub Container Registry starts private. The owner makes it public once, under the package's settings, because the API cannot change its visibility.
+
 ## Recovery
 
 | Event | Recovery |

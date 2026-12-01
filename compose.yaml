@@ -11,7 +11,8 @@
 services:
   wa-mcp:
     build: .
-    image: wa-mcp:local
+    # The published image, such as ghcr.io/manaslatif/wa-mcp:latest, runs with --no-build.
+    image: ${IMAGE:-wa-mcp:local}
     env_file: .env
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
