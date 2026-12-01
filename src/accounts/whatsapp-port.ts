@@ -94,11 +94,29 @@ export interface OutgoingFile {
   readonly sendAs: "auto" | "document" | "voice_note" | "sticker";
 }
 
+export interface OutgoingPoll {
+  readonly question: string;
+  readonly options: readonly string[];
+  readonly allowMultiple: boolean;
+}
+
+export interface OutgoingLocation {
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly name?: string;
+  readonly address?: string;
+}
+
+/** What to send: a text, a file with an optional caption, a poll, a location or contact cards. */
 export interface SendRequest {
   readonly chatId: string;
   /** The text, or the caption of a file. */
   readonly text?: string;
   readonly file?: OutgoingFile;
+  readonly poll?: OutgoingPoll;
+  readonly location?: OutgoingLocation;
+  /** Contacts to send as cards. */
+  readonly contactIds?: readonly string[];
   /** The ID of the message that this one replies to. */
   readonly replyTo?: string;
 }
@@ -106,6 +124,39 @@ export interface SendRequest {
 export interface SentMessage {
   readonly id: string;
   readonly sentAt: string;
+}
+
+export interface MessageDetails {
+  readonly message: MessageView;
+  readonly reactions: ReadonlyArray<{
+    readonly emoji: string;
+    readonly senders: readonly string[];
+  }>;
+  /** Who received, read or played the message. Only for the account's own messages. */
+  readonly receipts: {
+    readonly delivered: readonly string[];
+    readonly read: readonly string[];
+    readonly played: readonly string[];
+  } | null;
+  /** Only for polls. */
+  readonly pollVotes?: ReadonlyArray<{
+    readonly voter: string;
+    readonly options: readonly string[];
+  }>;
+  /** The message that this one replies to. */
+  readonly quoted?: MessageView;
+}
+
+export interface StatusUpdate {
+  readonly contactId: string;
+  readonly unread: number;
+  readonly messages: readonly MessageView[];
+}
+
+export interface LabelView {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
 }
 
 /** Changes to the state of a chat. A missing field stays as it is. */
@@ -157,4 +208,20 @@ export interface WhatsAppPort {
   forwardMessage(messageId: string, chatId: string): Promise<void>;
   starMessage(messageId: string, starred: boolean): Promise<void>;
   updateChat(chatId: string, changes: ChatChanges): Promise<ChatDetails>;
+  getMessageDetails(messageId: string): Promise<MessageDetails>;
+  /** A short-lived address of the picture, or null when there is none or it is private. */
+  getProfilePictureUrl(id: string): Promise<string | null>;
+  getPinnedMessages(chatId: string): Promise<readonly MessageView[]>;
+  listStatusUpdates(): Promise<readonly StatusUpdate[]>;
+  /** Labels exist only in WhatsApp Business. */
+  listLabels(): Promise<readonly LabelView[]>;
+  listChatsWithLabel(labelId: string): Promise<readonly ChatSummary[]>;
+  /** Replaces the labels of a chat. */
+  setChatLabels(chatId: string, labelIds: readonly string[]): Promise<void>;
+  listBlockedContacts(): Promise<readonly ContactView[]>;
+  /** IDs of the groups that the account shares with a contact. */
+  getCommonGroups(contactId: string): Promise<readonly string[]>;
+  votePoll(messageId: string, options: readonly string[]): Promise<void>;
+  /** Pins a message for the given time, or unpins it with null. */
+  pinMessage(messageId: string, durationSeconds: number | null): Promise<void>;
 }

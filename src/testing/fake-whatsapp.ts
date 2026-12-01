@@ -7,10 +7,13 @@ import type {
   ChatSummary,
   ContactDetails,
   ContactView,
+  LabelView,
   MediaFile,
+  MessageDetails,
   MessageView,
   SendRequest,
   SentMessage,
+  StatusUpdate,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
 
@@ -29,6 +32,13 @@ export class FakePort implements WhatsAppPort {
   sent: SendRequest[] = [];
   /** Every change to a message, as "action:messageId:value". */
   changes: string[] = [];
+  pictures = new Map<string, string>();
+  pinned = new Map<string, MessageView[]>();
+  statuses: StatusUpdate[] = [];
+  labels: LabelView[] = [];
+  labelChats = new Map<string, ChatSummary[]>();
+  blocked: ContactView[] = [];
+  commonGroups = new Map<string, string[]>();
   /** How the next send ends: normally, unconfirmed, or with an error. */
   nextSend: "ok" | "unknown" | "error" = "ok";
   /** The last options that searchMessages received. */
@@ -146,6 +156,59 @@ export class FakePort implements WhatsAppPort {
     };
     this.chats = this.chats.map((candidate) => (candidate.id === chatId ? updated : candidate));
     return updated;
+  }
+
+  async getMessageDetails(messageId: string): Promise<MessageDetails> {
+    const message = await this.getMessage(messageId);
+    return {
+      message,
+      reactions: [{ emoji: "👍", senders: ["1@c.us"] }],
+      receipts: message.fromMe ? { delivered: ["1@c.us"], read: [], played: [] } : null,
+    };
+  }
+
+  async getProfilePictureUrl(id: string): Promise<string | null> {
+    return this.pictures.get(id) ?? null;
+  }
+
+  async getPinnedMessages(chatId: string): Promise<readonly MessageView[]> {
+    await this.getChat(chatId);
+    return this.pinned.get(chatId) ?? [];
+  }
+
+  async listStatusUpdates(): Promise<readonly StatusUpdate[]> {
+    return this.statuses;
+  }
+
+  async listLabels(): Promise<readonly LabelView[]> {
+    return this.labels;
+  }
+
+  async listChatsWithLabel(labelId: string): Promise<readonly ChatSummary[]> {
+    return this.labelChats.get(labelId) ?? [];
+  }
+
+  async setChatLabels(chatId: string, labelIds: readonly string[]): Promise<void> {
+    await this.getChat(chatId);
+    this.changes.push(`labels:${chatId}:${labelIds.join(",")}`);
+  }
+
+  async listBlockedContacts(): Promise<readonly ContactView[]> {
+    return this.blocked;
+  }
+
+  async getCommonGroups(contactId: string): Promise<readonly string[]> {
+    return this.commonGroups.get(contactId) ?? [];
+  }
+
+  async votePoll(messageId: string, options: readonly string[]): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`vote:${messageId}:${options.join(",")}`);
+  }
+
+  async pinMessage(messageId: string, durationSeconds: number | null): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`pin:${messageId}:${durationSeconds}`);
   }
 
   /** Message IDs that contain "missing" do not exist. */
