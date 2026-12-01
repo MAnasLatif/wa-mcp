@@ -16,6 +16,26 @@ function expectSelfContained(html: string): void {
 }
 
 describe("sign-in page", () => {
+  it("says when the code was scanned, and keeps updating until the sign-in is complete", async () => {
+    const scanned = await signInPage("Work", { kind: "pending", scanned: true }, EXPIRES);
+    const done = await signInPage("Work", { kind: "connected" }, EXPIRES);
+
+    expect(scanned).toContain("Scan complete.");
+    expect(scanned).toContain(REFRESH);
+    expect(done).toContain("Sign-in complete.");
+  });
+
+  it("says how many minutes the link still works", async () => {
+    const html = await signInPage(
+      "Work",
+      { kind: "pending" },
+      EXPIRES,
+      EXPIRES.getTime() - 4 * 60_000 - 1,
+    );
+
+    expect(html).toContain('<time datetime="2026-12-01T10:10:00.000Z">5 more minutes</time>');
+  });
+
   it("shows the QR code with a text alternative, and updates itself", async () => {
     const html = await signInPage("Work", { kind: "code", code: "2@abc,def", ageMs: 0 }, EXPIRES);
 
@@ -58,7 +78,7 @@ describe("sign-in page", () => {
     expect(pending).toContain(REFRESH);
     expect(done).toContain("Signed in.");
     expect(done).not.toContain("http-equiv");
-    expect(expired).toContain('role="alert">Nobody signed in in time.');
+    expect(expired).toContain('role="alert">Nobody scanned the code in time.');
     expect(stopped).toContain("not connecting");
   });
 

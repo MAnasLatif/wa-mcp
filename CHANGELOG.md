@@ -4,6 +4,11 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- `wa_get_sign_in_code` returns a link to the sign-in page instead of the QR code as an image. The page shows the newest code by itself, then "Scan complete" and "Sign-in complete" (#100)
+- Every page of the server has one simple look in the spirit of WhatsApp, with plainer words, in light and dark themes (#100)
+
 ### Added
 
 - Webhooks: when a new message arrives in chosen contacts and groups, or in any chat, the owner's own endpoint gets a `POST` with the IDs of the account, chat, sender and message, at once and side by side. The owner's system reads the message through MCP (#98)

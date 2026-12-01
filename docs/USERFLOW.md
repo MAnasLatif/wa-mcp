@@ -32,8 +32,8 @@ sequenceDiagram
     Client->>Server: Add account
     Server->>WhatsApp: Start a session
     WhatsApp-->>Server: QR code
-    Server-->>Client: QR image and temporary page link
-    Client-->>Owner: Show the QR code or the link
+    Server-->>Client: Temporary sign-in page link
+    Client-->>Owner: The link
     Owner->>WhatsApp: Scan with the phone, or enter a pairing code
     WhatsApp-->>Server: Ready
     Server->>Server: Keep the session on the data volume
@@ -41,7 +41,7 @@ sequenceDiagram
     Server-->>Client: Connected
 ```
 
-The link opens a page that shows the current QR code and updates itself until the account is signed in; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
+The link opens a page that shows the current QR code and updates itself, then says "Scan complete" and "Sign-in complete"; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
 ## Read
 

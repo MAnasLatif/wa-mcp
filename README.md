@@ -223,7 +223,7 @@ To see or disconnect the clients that you allowed, ask a client that may manage:
 
 ### 10. Connect WhatsApp
 
-Ask your client: *"Add a WhatsApp account named Work and connect it."* It shows a QR code, and a link to a sign-in page on your server that shows the code too and updates itself. On the phone, open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan it. A code is valid for about 20 seconds; the page always shows the current one. If the phone is your only screen, ask for a pairing code instead, for example *"Give me a pairing code for +92 300 1234567"*, and type it under **Link a device → Link with phone number instead**. Then ask, for example, *"List my WhatsApp chats."*
+Ask your client: *"Add a WhatsApp account named Work and connect it."* It gives you a link to a sign-in page on your server. Open it, then on the phone open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan the code. The page shows the newest code by itself, then says **Scan complete** and **Sign-in complete**. If the phone is your only screen, ask for a pairing code instead, for example *"Give me a pairing code for +92 300 1234567"*, and type it under **Link a device → Link with phone number instead**. Then ask, for example, *"List my WhatsApp chats."*
 
 Add more accounts the same way. Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
 
@@ -375,7 +375,7 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_revoke_client` | Disconnects a client at once |
 | `wa_add_account` | Adds an account |
 | `wa_connect_account` | Connects an account |
-| `wa_get_sign_in_code` | Returns the QR code as an image, with a link to a sign-in page that shows it |
+| `wa_get_sign_in_code` | Returns a link to the sign-in page, which shows the QR code and says when the sign-in is complete |
 | `wa_request_pairing_code` | Returns a code to type on the phone instead of scanning |
 | `wa_rename_account` | Renames an account |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |

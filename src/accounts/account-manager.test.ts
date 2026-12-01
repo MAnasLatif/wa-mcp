@@ -494,7 +494,7 @@ describe("AccountManager", () => {
       session().events.onQrCode("code-1");
       session().events.onSigningIn();
 
-      expect(await manager.waitForSignIn(id, 10)).toEqual({ kind: "pending" });
+      expect(await manager.waitForSignIn(id, 10)).toEqual({ kind: "pending", scanned: true });
       session().events.onReady();
       expect(await manager.waitForSignIn(id, 10)).toEqual({ kind: "connected" });
     });
