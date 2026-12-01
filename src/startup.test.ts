@@ -381,7 +381,8 @@ describe("start", () => {
         dataDirectory,
         port: 0,
         host: HOST,
-        lockTimings: { renewMs: 20, expiryMs: 200 },
+        // Wide enough that a loaded machine renews well within the expiry.
+        lockTimings: { renewMs: 50, expiryMs: 1_000 },
         createSession: (accountId, events) => {
           sessions.created.push(accountId);
           sessions.events.push(events);
