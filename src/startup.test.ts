@@ -225,6 +225,40 @@ describe("start", () => {
     },
   );
 
+  // The README says that no forwarded header is read and no proxy is trusted.
+  it("takes nothing from forwarded headers", async () => {
+    const { port } = await run({ NODE_ENV: "production", OWNER_PASSWORD: "an owner password" });
+    const trusted = {
+      "x-forwarded-for": "127.0.0.1",
+      "x-forwarded-host": "wa.example.com",
+      "x-forwarded-proto": "https",
+      forwarded: "for=127.0.0.1;host=wa.example.com;proto=https",
+      "x-real-ip": "127.0.0.1",
+    };
+    const hostile = {
+      "x-forwarded-for": "203.0.113.7",
+      "x-forwarded-host": "evil.example",
+      "x-forwarded-proto": "http",
+      forwarded: "for=203.0.113.7;host=evil.example;proto=http",
+      "x-real-ip": "203.0.113.7",
+    };
+
+    expect((await send(port, { headers: { ...trusted, host: "evil.example" } })).status).toBe(403);
+    const plain = { host: "wa.example.com" };
+    expect((await send(port, { headers: { ...plain, ...hostile } })).status).toBe(200);
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource/mcp",
+    ]) {
+      const get = (headers: Record<string, string>) =>
+        send(port, { path, method: "GET", headers: { ...plain, ...headers } });
+      const expected = (await get({})).body;
+      expect(expected).toContain("https://wa.example.com");
+      expect((await get(hostile)).body).toBe(expected);
+    }
+    expect(logs).not.toContain("203.0.113.7");
+  });
+
   it("accepts the public host and origin", async () => {
     const { port } = await run();
 

@@ -157,7 +157,7 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 | `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, those actions are refused and OAuth is off |
 | `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.0`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
-| `PORT` | Empty | 3000, inside the machine |
+| `PORT` | `3000`, or another free port | The port inside the machine. With 0.2.0 and older, set it: left empty, the container never becomes healthy and Caddy never starts ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)). Later versions take empty as 3000 |
 | `TUNNEL_TOKEN` | Empty | Only for a test on a computer |
 
 ### 7. Start
@@ -176,7 +176,9 @@ docker compose ps
 curl https://wa.example.com/health
 ```
 
-`docker compose ps` shows `wa-mcp` as `healthy`, and `curl` prints `{"status":"ok"}`. The first certificate can take a minute. To check where the image comes from, run `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --repo MAnasLatif/wa-mcp`.
+`docker compose ps` shows `wa-mcp` as `healthy` within a minute, and `curl` prints `{"status":"ok"}`. The first certificate can take another minute. If it says `unhealthy`, or that a dependency failed to start, see [Troubleshooting](#troubleshooting). To check where the image comes from, run `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --repo MAnasLatif/wa-mcp`.
+
+If something else already uses ports 80 and 443, see [Behind an existing nginx](#behind-an-existing-nginx) instead.
 
 ### 9. Connect a client
 
@@ -248,6 +250,63 @@ Run these in the folder with `compose.yaml`.
 
 **More accounts** need more memory. Set `MEMORY` in `.env`, such as `MEMORY=3g`, and run `docker compose up --detach`.
 
+### Behind an existing nginx
+
+When nginx already answers on ports 80 and 443, start only the server, without Caddy. Follow steps 1 to 6, then use these commands, also for every update:
+
+```bash
+docker compose pull wa-mcp
+docker compose up --detach wa-mcp
+```
+
+Never run `docker compose up` without `wa-mcp` there: it also starts Caddy, which needs the ports of nginx.
+
+**Cloudflare:** set the record to **DNS only**, the grey cloud. Let's Encrypt and your clients then reach this server directly, and no proxy in between sees or limits your messages and files.
+
+Add this as a new file, such as `/etc/nginx/conf.d/wa-mcp.conf`, with your domain, and with your `PORT` if it is not 3000:
+
+```nginx
+server {
+    listen 80;
+    server_name wa.example.com;
+
+    # Files are sent as base64, up to 24 MiB for one request.
+    client_max_body_size 25m;
+
+    # Addresses of media, sign-in and approval pages hold tokens, which a log would keep.
+    access_log off;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        # Answers arrive as a stream, and some tools wait for WhatsApp.
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+Load it, and get the certificate without any question. `--agree-tos` accepts the [terms of Let's Encrypt](https://letsencrypt.org/repository/), and EMAIL is where it can reach you:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d DOMAIN --redirect -m EMAIL --agree-tos --no-eff-email -n
+```
+
+Then go on with step 8. nginx must run on the machine itself: a proxy in its own container does not reach `127.0.0.1` of the machine.
+
+| Header | Does the server need it? |
+|---|---|
+| `Host` | **Yes.** It must be the host of `PUBLIC_URL`, or the answer is `403`. nginx changes it unless `proxy_set_header Host $host` is there |
+| `Authorization` | **Yes**, for clients. nginx passes it on by itself |
+| `Origin` | **Yes**, for the forms of the approval and consent pages, and for clients that run in a browser. nginx passes it on by itself |
+| `X-Forwarded-For`, `X-Real-IP` | **No.** The server reads no client address, so it logs none, and its limits count all clients together |
+| `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded` | **No.** Every link comes from `PUBLIC_URL`, and only `Host` is checked |
+
+The server trusts no proxy and needs no setting for one. Sending the last two rows does no harm, and leaving them out loses nothing. Limits for each address belong in nginx.
+
 ### Backups
 
 The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, clients and sessions, stop the server for a moment:
@@ -283,7 +342,8 @@ First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the
 | The consent page says too many wrong passwords | Wait 15 minutes. Approvals are counted apart and still work |
 | A tool is missing | The owner did not allow it for this client. Connect the client again and choose more |
 | Caddy cannot start, and Docker says `port is already allocated` | Something else uses port 80 or 443. After an update from 0.1, run `docker compose up --detach --remove-orphans` |
-| The client gets `403` | The client uses another address than `PUBLIC_URL` |
+| The client gets `403` | The client uses another address than `PUBLIC_URL`, or a proxy does not pass the `Host` header on |
+| `wa-mcp` is `unhealthy`, or `dependency failed to start` | With 0.2.0 and older, set `PORT=3000` in `.env`. Otherwise read `docker compose logs wa-mcp`. Then `docker compose up --detach` |
 | The log says `Another server uses this data volume` | Another copy of the server uses the same volume. Stop it. After a crash, the lock expires by itself within 20 seconds |
 | Accounts disconnect, or `docker compose ps` shows the exit code 137 | The server ran out of memory. Raise `MEMORY`, or use a larger server |
 | Approvals are refused | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
