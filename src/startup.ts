@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
 import { createApprovalHandler } from "./approvals/approval-route.js";
@@ -32,6 +34,11 @@ import { registerGroupTools } from "./tools/group-tools.js";
 import { registerMediaTools } from "./tools/media-tools.js";
 import { registerReadTools } from "./tools/read-tools.js";
 import { registerSendTools } from "./tools/send-tools.js";
+import { registerWebhookTools } from "./tools/webhook-tools.js";
+import { WebhookDispatcher } from "./webhooks/dispatcher.js";
+import { SetupLinks } from "./webhooks/setup-links.js";
+import { createSetupHandler } from "./webhooks/setup-route.js";
+import { DATABASE_FILE, WebhookStore } from "./webhooks/webhook-store.js";
 import { type Browser, detectBrowser } from "./whatsapp/browser.js";
 import { createWebSessionFactory, profileDirectory } from "./whatsapp/web-session.js";
 
@@ -129,20 +136,42 @@ export async function start(
     options.lockTimings,
   );
   const oauth = new OAuthStore(dataDirectory, () => logger.error("oauth.save_failed"));
+  const isDevelopment = configuration.environment === "development";
+  const databasePath = join(dataDirectory, DATABASE_FILE);
+  const hadDatabase = existsSync(databasePath);
+  const opened = WebhookStore.open(dataDirectory);
+  if (opened.kind === "damaged") {
+    logger.error("webhook.database_damaged", { movedTo: opened.movedTo });
+  }
+  const webhookStore = opened.store;
+  const mediaLinks = new MediaLinks();
+  const dispatcher = new WebhookDispatcher({
+    store: webhookStore,
+    logger,
+    allowLocal: isDevelopment,
+    mediaLink: (accountId, messageId) => {
+      const { token, expiresAt } = mediaLinks.create({ accountId, messageId });
+      return { url: new URL(`/media/${token}`, configuration.publicUrl).href, expiresAt };
+    },
+  });
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger, {
     deleteProfile: async (accountId) => {
       await rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true });
       oauth.forgetAccount(accountId);
+      webhookStore.deleteForAccount(accountId);
     },
+    onMessage: (accountId, received) => dispatcher.receive(accountId, received),
   });
-  const mediaLinks = new MediaLinks();
   const signInLinks = new SignInLinks();
+  const setupLinks = new SetupLinks();
   const journal = new SendJournal();
-  const approvals = new ApprovalStore(
+  // Approvals and webhook pages share one count of wrong passwords: both are reached by links
+  // that a client holds, and neither may give it more tries than the other.
+  const ownerPassword =
     configuration.ownerPassword === undefined
       ? undefined
-      : new OwnerPassword(configuration.ownerPassword),
-  );
+      : new OwnerPassword(configuration.ownerPassword);
+  const approvals = new ApprovalStore(ownerPassword);
   const handler = createMcpRequestHandler(
     [
       registerAccountTools(accounts, signInLinks, configuration.publicUrl, logger),
@@ -155,6 +184,15 @@ export async function start(
       registerApprovalTools(accounts, approvals, journal, configuration.publicUrl, logger),
       registerGroupTools(accounts, approvals, configuration.publicUrl, logger),
       registerChannelTools(accounts, approvals, journal, configuration.publicUrl, logger),
+      registerWebhookTools({
+        store: webhookStore,
+        dispatcher,
+        links: setupLinks,
+        accounts,
+        publicUrl: configuration.publicUrl,
+        hasOwnerPassword: ownerPassword !== undefined,
+        logger,
+      }),
     ],
     (clientId) => (clientId === STATIC_CLIENT_ID ? oauth.staticAccess() : oauth.accessOf(clientId)),
     logger,
@@ -162,12 +200,20 @@ export async function start(
   const server = createHttpServer({
     publicUrl: configuration.publicUrl,
     accessToken: configuration.accessToken,
-    allowLocal: configuration.environment === "development",
+    allowLocal: isDevelopment,
     handler,
     logger,
     media: createMediaHandler(mediaLinks, accounts, logger),
     approvals: createApprovalHandler(approvals),
     signIn: createSignInHandler(signInLinks, accounts),
+    webhooks: createSetupHandler({
+      links: setupLinks,
+      store: webhookStore,
+      password: ownerPassword,
+      accounts,
+      allowLocal: isDevelopment,
+      logger,
+    }),
     ...(configuration.ownerPassword === undefined
       ? {}
       : {
@@ -198,11 +244,20 @@ export async function start(
       });
     });
   } catch (error) {
+    webhookStore.close();
+    // A failed start leaves the volume as it found it.
+    if (!hadDatabase) {
+      await Promise.all(
+        ["", "-wal", "-shm"].map((suffix) => rm(databasePath + suffix, { force: true })),
+      );
+    }
     await lock.release();
     throw error;
   }
   const { port } = server.address() as AddressInfo;
   logger.info("server.started", { port, environment: configuration.environment });
+  // Sends what waited from before the restart. New messages arrive once the accounts connect.
+  dispatcher.start();
   // Accounts connect only once the server answers, so that a failed start leaves no browser.
   await accounts.restore();
 
@@ -218,6 +273,8 @@ export async function start(
     server.closeIdleConnections();
     await closed;
     await accounts.stop();
+    await dispatcher.stop();
+    webhookStore.close();
     await oauth.settle();
     await lock.release();
     clearTimeout(forced);

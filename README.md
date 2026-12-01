@@ -12,6 +12,7 @@ An open-source, self-hosted [Model Context Protocol](https://modelcontextprotoco
 - **Any MCP client.** The server follows the MCP standard and contains no AI. Your client does the thinking.
 - **Content passed through unchanged.** Files and text reach the client exactly as WhatsApp delivered them.
 - **Confirmation based on risk.** Deletes, bulk sends and new recipients need your approval outside the conversation.
+- **Webhooks.** New messages from the chats you choose can reach your own endpoint, signed, so that your own system can react.
 
 The full requirements are in [docs/SRS.md](docs/SRS.md).
 
@@ -303,7 +304,7 @@ Then go on with step 8. nginx must run on the machine itself: a proxy in its own
 |---|---|
 | `Host` | **Yes.** It must be the host of `PUBLIC_URL`, or the answer is `403`. nginx changes it unless `proxy_set_header Host $host` is there |
 | `Authorization` | **Yes**, for clients. nginx passes it on by itself |
-| `Origin` | **Yes**, for the forms of the approval and consent pages, and for clients that run in a browser. nginx passes it on by itself |
+| `Origin` | **Yes**, for the forms of the approval, consent and webhook pages, and for clients that run in a browser. nginx passes it on by itself |
 | `X-Forwarded-For`, `X-Real-IP` | **No.** The server reads no client address, so it logs none, and its limits count all clients together |
 | `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded` | **No.** Every link comes from `PUBLIC_URL`, and only `Host` is checked |
 
@@ -311,7 +312,7 @@ The server trusts no proxy and needs no setting for one. Sending the last two ro
 
 ### Backups
 
-The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, clients and sessions, stop the server for a moment:
+The best backup is a snapshot of the server's disk, such as an EBS snapshot on EC2 or a disk snapshot on Compute Engine. To copy only the accounts, clients, webhooks and sessions, stop the server for a moment:
 
 ```bash
 docker compose stop wa-mcp
@@ -437,6 +438,12 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_delete_chat` | Asks the owner to approve deleting or clearing a chat |
 | `wa_get_customer_note` | Reads a WhatsApp Business customer note |
 | `wa_set_customer_note` | Writes a WhatsApp Business customer note |
+| `wa_get_webhook_setup_link` | Returns a one-time link to the page that adds, changes or deletes a webhook |
+| `wa_list_webhooks` | Lists every webhook, its chats and its state, without the secret |
+| `wa_list_webhook_deliveries` | Lists the latest deliveries of a webhook, without the message content |
+| `wa_test_webhook` | Sends a signed test event to a webhook at once |
+| `wa_set_webhook_enabled` | Pauses or resumes a webhook |
+| `wa_delete_webhook` | Deletes a webhook |
 
 `docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
 
@@ -445,6 +452,68 @@ Tools that send or change something are marked as such, so the client asks befor
 Reading tools return text exactly as received and mark it as untrusted data. A newly linked account has only recent messages; the phone sends older ones over time.
 
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measurements and the browser sandbox.
+
+## Webhooks
+
+A webhook sends each new message that someone writes in the chosen chats of an account to your own HTTPS endpoint, so that your own system can react to it. The server itself still never replies.
+
+1. Ask the AI client, for example: "Add a webhook for my Personal account." It calls `wa_get_webhook_setup_link` and gives you a link.
+2. Open the link. Give the webhook a name and your endpoint, and choose all chats or some contacts and groups. Confirm with the owner password.
+3. Copy the secret that the page shows. It is shown only once, and no AI client can read it.
+
+Ask the client to list, test, pause, resume or delete webhooks. To change the endpoint or the chats, ask it for the link of that webhook. Webhooks need the manage permission, and `OWNER_PASSWORD`.
+
+Each delivery is a `POST` with JSON:
+
+```json
+{
+  "type": "message.received",
+  "timestamp": "2026-12-01T10:00:00.000Z",
+  "data": {
+    "webhook_id": "whk_0123456789abcdef",
+    "account_id": "acc_0123456789abcdef",
+    "message": {
+      "id": "false_923001234567@c.us_3EB0C0A1B2C3D4E5F6",
+      "chatId": "923001234567@c.us",
+      "from": "923001234567@c.us",
+      "fromMe": false,
+      "sentAt": "2026-12-01T10:00:00.000Z",
+      "type": "chat",
+      "body": "Hello",
+      "hasMedia": false,
+      "isForwarded": false,
+      "isReply": false
+    }
+  }
+}
+```
+
+`message` has the same fields as in `wa_read_messages`. A message with a file also has `data.media`, with a `url` to download the file and its `expires_at`, 15 minutes later. `wa_test_webhook` sends the type `webhook.test` without a message.
+
+The headers `webhook-id`, `webhook-timestamp` and `webhook-signature` follow [Standard Webhooks](https://www.standardwebhooks.com), so any of its libraries can check them. Check each delivery before you trust it, for example in Node.js:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+/** body is the raw text of the request, before parsing it. */
+function isGenuine(secret, headers, body) {
+  const id = headers["webhook-id"];
+  const timestamp = headers["webhook-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const expected = Buffer.from(
+    createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest("base64"),
+  );
+  return String(headers["webhook-signature"])
+    .split(" ")
+    .some((part) => {
+      const given = Buffer.from(part.split(",")[1] ?? "");
+      return given.length === expected.length && timingSafeEqual(given, expected);
+    });
+}
+```
+
+Answer with a status from 200 to 299 within 10 seconds. Any other answer is tried again after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes, with the same `webhook-id`; handle each ID once, because a restart can also repeat a delivery. After five failed deliveries in a row, the server turns the webhook off; resume it when the endpoint works again. Redirects are not followed, and endpoints on private or local addresses are refused.
 
 ## Limitations
 
@@ -460,6 +529,7 @@ Know these before you connect a number.
 - **Single messages rely on your client.** A message to a chat that already exists needs only the client's own prompt. If you turned those prompts off, the client can send such messages without asking.
 - **Check the address before you type the owner password.** The approval and consent pages are always on your own server, at the address of `PUBLIC_URL`. Anyone can register a client under any name, so allow only one that you just connected yourself.
 - **The access token opens everything.** A client that uses it may use every tool for every account, and cannot be disconnected alone. Prefer OAuth. If the token leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
+- **Webhooks send messages out of the server.** A webhook gives your endpoint the messages of the chosen chats, so only add endpoints that you control. Messages that arrive while the account is disconnected, or while the webhook is paused, are not sent later.
 - **Sessions are as sensitive as the phone.** The volume and its backups can sign in to your accounts without the phone. Protect the server and the backups, and sign out any session you no longer trust on the phone, under **Linked devices**.
 
 The threat model in [ARCHITECTURE.md](docs/ARCHITECTURE.md#threat-model) lists every threat and how the server handles it.
@@ -472,6 +542,7 @@ The threat model in [ARCHITECTURE.md](docs/ARCHITECTURE.md#threat-model) lists e
 | Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
 | WhatsApp | whatsapp-web.js with the Chromium of the Docker image |
 | Configuration | Zod |
+| Webhooks | SQLite, built into Node.js |
 | Checks | Biome, Vitest, Lefthook and commitlint |
 | Packaging | Docker with Debian's Chromium, and a volume for sessions |
 
@@ -494,6 +565,7 @@ src/
   server/              HTTP endpoint, access token, MCP handler and permission guard
   sign-in/             Sign-in page for QR and pairing codes
   storage/             Account list and the lock of the data volume
+  webhooks/            Webhook database, setup page and signed deliveries
   testing/             Stand-ins for WhatsApp in tests
   tools/               MCP tools
   whatsapp/            Adapter for whatsapp-web.js
