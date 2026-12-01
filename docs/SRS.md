@@ -119,6 +119,10 @@ Confirmation requirements:
 | Deleting or other destructive actions | Approval by the user outside the AI conversation |
 | Sending to multiple recipients | Approval by the user outside the AI conversation |
 | Sending to a new recipient | Approval by the user outside the AI conversation |
+| Ordinary changes: editing or reacting to a message, starring or pinning, archiving, muting, marking as read or unread, labels, the profile, a group's subject, description and settings, adding members, and unblocking | Preview of the account, target, and change, plus the client's own approval prompt (D27) |
+| Changes that affect other people or are hard to undo: removing members, promoting or demoting administrators, leaving a group, and blocking a contact | Approval by the user outside the AI conversation (D27) |
+| Posting a status or a channel post | Approval by the user outside the AI conversation, as multiple recipients (D28) |
+| Creating a group with members | Approval by the user outside the AI conversation, as multiple recipients (D27) |
 
 Approval outside the AI conversation uses the client's own dialog where supported, and otherwise a secure temporary webpage. The AI must not be able to grant this approval itself.
 
@@ -204,3 +208,5 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D24 | On a public server, Compose also starts Caddy with the profile `https`. It takes its address from `PUBLIC_URL`, gets and renews the certificate itself, and forwards to the server. Without the profile, only the server starts, on `127.0.0.1`. |
 | D25 | The server runs only in its Docker image, at the owner's request. It uses the image's Chromium and keeps the accounts in the volume at `/data`, so the device needs no browser. It still checks at startup whether the host allows the sandbox of Chromium, and turns it off with a warning where it does not. `pnpm start` and `DATA_DIRECTORY` are removed. Node.js and pnpm are needed only to change the code. |
 | D26 | The server is meant to run on a public server (D24). Only for testing, a server on the owner's computer can be published through a Cloudflare Tunnel, at the owner's request, with the Compose profile `tunnel`. Claude's custom connectors reach servers from Anthropic's cloud, so `localhost` is not enough. `cloudflared` gets only the tunnel token, from `.env`. |
+| D27 | Changes that section 8 did not name are split by their effect. Ordinary changes need a preview and the client's own prompt. Removing members, promoting or demoting administrators, leaving a group and blocking a contact need approval outside the conversation, because they affect other people or are hard to undo. Creating a group with members counts as sending to multiple recipients. |
+| D28 | A status and a channel post count as sending to multiple recipients, because many people receive them, and need approval outside the conversation. A message to a group goes to one chat and stays an ordinary message. |
