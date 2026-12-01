@@ -7,7 +7,8 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 ### Changed
 
 - `wa_get_sign_in_code` returns a link to the sign-in page instead of the QR code as an image. The page shows the newest code by itself, then "Scan complete" and "Sign-in complete" (#100)
-- Every page of the server has one simple look in the spirit of WhatsApp, with plainer words, in light and dark themes (#100)
+- Every page of the server has one simple look in the spirit of WhatsApp, with plainer words, in light and dark themes, and the project's logo, which is also the favicon (#100)
+- The README starts with the logo, badges, features, a diagram and a quick start, and groups the tools (#100)
 
 ### Added
 

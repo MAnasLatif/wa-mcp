@@ -1,25 +1,83 @@
-<p align="center"><img src="assets/logo-512.png" alt="WhatsApp MCP Server logo" width="120"></p>
+<div align="center">
+
+<img src="assets/logo-512.png" alt="WhatsApp MCP Server logo" width="128">
 
 # WhatsApp MCP Server
 
-An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
+**Use your WhatsApp accounts from ChatGPT, Claude, Codex or any MCP client, on a server that you own.**
+
+[![CI](https://github.com/MAnasLatif/wa-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/MAnasLatif/wa-mcp/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/MAnasLatif/wa-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/MAnasLatif/wa-mcp/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/MAnasLatif/wa-mcp?sort=semver)](https://github.com/MAnasLatif/wa-mcp/releases)
+[![Container](https://img.shields.io/badge/image-ghcr.io%2Fmanaslatif%2Fwa--mcp-2496ED?logo=docker&logoColor=white)](https://github.com/MAnasLatif/wa-mcp/pkgs/container/wa-mcp)
+[![Node.js](https://img.shields.io/badge/node-26-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/github/license/MAnasLatif/wa-mcp)](LICENSE)
+
+[Quick start](#quick-start) · [Features](#features) · [Tools](#tools) · [Webhooks](#webhooks) · [Docs](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+
+</div>
 
 > [!IMPORTANT]
 > **Version 0.2, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code and Codex with OAuth. ChatGPT was not tested yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
-## Purpose
+> [!WARNING]
+> This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
 
-- **Your own server.** You deploy it, and your data stays with you. The project runs no central service.
-- **Many accounts.** Connect personal, WhatsApp Business app and company numbers to one server.
-- **Any MCP client.** The server follows the MCP standard and contains no AI. Your client does the thinking.
-- **Content passed through unchanged.** Files and text reach the client exactly as WhatsApp delivered them.
-- **Confirmation based on risk.** Deletes, bulk sends and new recipients need your approval outside the conversation.
-- **Webhooks.** New messages from the chats you choose can reach your own endpoint, signed, so that your own system can react.
+## Contents
+
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Run your own server](#run-your-own-server)
+- [Maintain your server](#maintain-your-server)
+- [Tools](#tools)
+- [Webhooks](#webhooks)
+- [Limitations](#limitations)
+- [Develop](#develop)
+- [Contributing](#contributing)
+
+## Features
+
+| | |
+|---|---|
+| **Your own server** | You deploy it, and your data stays with you. The project runs no central service. |
+| **Many accounts** | Connect personal, WhatsApp Business app and company numbers to one server. |
+| **Any MCP client** | ChatGPT, Claude, Codex and others, over OAuth or an access token. The server contains no AI; your client does the thinking. |
+| **76 tools** | Chats, messages, files, polls, events, groups, channels, statuses, labels and profiles. |
+| **Content unchanged** | Files and text reach the client exactly as WhatsApp delivered them. |
+| **Approval based on risk** | Deletes, bulk sends and new recipients need your password on your own page, outside the conversation. |
+| **Simple pages** | Sign in with a QR code that updates itself, and approve actions on light, fast pages that work on any phone. |
+| **Webhooks** | Your own system hears about new messages from the chats you choose, at once. |
+| **Runs anywhere with Docker** | One published image for amd64 and arm64, HTTPS by Caddy, and sessions on a volume. |
 
 The full requirements are in [docs/SRS.md](docs/SRS.md).
 
-> [!WARNING]
-> This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
+## How it works
+
+```mermaid
+flowchart LR
+    client["AI client<br>ChatGPT, Claude, Codex"] -->|"MCP over HTTPS"| server["WhatsApp MCP Server<br>on your server"]
+    you["You, in a browser"] -->|"Sign in and approve"| server
+    server -->|"WhatsApp Web, one browser per account"| whatsapp["WhatsApp"]
+    server -->|"Webhook: a new message arrived"| system["Your own system"]
+```
+
+Your AI client asks; the server reads and sends through WhatsApp Web for each of your accounts. Anything risky waits for your password on a page of your own server, which no client can open for you.
+
+## Quick start
+
+On a Linux server with Docker and a domain that points at it:
+
+```bash
+mkdir -p ~/wa-mcp && cd ~/wa-mcp
+curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/compose.yaml
+curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/chromium-seccomp.json
+curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/env.example
+chmod 600 .env && nano .env   # set NODE_ENV, PUBLIC_URL, MCP_ACCESS_TOKEN and OWNER_PASSWORD
+docker compose up --detach
+```
+
+Then add `https://your-domain/mcp` as a connector in your AI client, and ask it: *"Add a WhatsApp account named Work and connect it."* The guide below explains every step, in about 15 minutes.
 
 ## Run your own server
 
@@ -369,18 +427,32 @@ This deletes every account and certificate on the server. Also remove the server
 
 ## Tools
 
+The server has 76 tools, in eight groups. Open a group to see its tools.
+
+<details>
+<summary><strong>Accounts and clients</strong> (11 tools)</summary>
+
 | Tool | What it does |
 |---|---|
 | `wa_list_accounts` | Lists the accounts that the client may use, and their status |
 | `wa_set_default_account` | Chooses the account that the client reads when it names none |
-| `wa_list_clients` | Lists the clients connected with OAuth, and what each may do |
-| `wa_revoke_client` | Disconnects a client at once |
 | `wa_add_account` | Adds an account |
 | `wa_connect_account` | Connects an account |
 | `wa_get_sign_in_code` | Returns a link to the sign-in page, which shows the QR code and says when the sign-in is complete |
 | `wa_request_pairing_code` | Returns a code to type on the phone instead of scanning |
 | `wa_rename_account` | Renames an account |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
+| `wa_remove_account` | Asks the owner to approve signing an account out and deleting it |
+| `wa_list_clients` | Lists the clients connected with OAuth, and what each may do |
+| `wa_revoke_client` | Disconnects a client at once |
+
+</details>
+
+<details>
+<summary><strong>Reading</strong> (14 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_list_chats` | Lists chats, pinned first, with filters and pages |
 | `wa_get_chat` | Returns a chat, and a group's description and members |
 | `wa_read_messages` | Reads the messages of a chat, newest page first |
@@ -393,9 +465,16 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_get_profile_picture` | Returns the address of a profile picture |
 | `wa_get_pinned_messages` | Returns the pinned messages of a chat |
 | `wa_list_status_updates` | Lists the status updates of contacts |
-| `wa_list_labels` | Lists WhatsApp Business labels, or the chats with one |
 | `wa_list_blocked_contacts` | Lists blocked contacts |
 | `wa_get_common_groups` | Lists the groups shared with a contact |
+
+</details>
+
+<details>
+<summary><strong>Sending and changing</strong> (19 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_send_message` | Sends a text, optionally as a reply, to a chat the account already has |
 | `wa_send_file` | Sends an image, video, audio, document or sticker up to 16 MB |
 | `wa_react_to_message` | Adds or removes a reaction |
@@ -410,43 +489,85 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_send_event` | Sends an event invitation |
 | `wa_respond_to_event` | Answers an event: going, not going or maybe |
 | `wa_pin_message` | Pins or unpins a message for everyone |
-| `wa_set_chat_labels` | Sets the WhatsApp Business labels of a chat |
 | `wa_delete_message` | Asks the owner to approve deleting a message |
 | `wa_send_to_new_chat` | Asks the owner to approve a message to a new number |
 | `wa_send_to_many` | Asks the owner to approve one text to several chats |
-| `wa_remove_account` | Asks the owner to approve signing an account out and deleting it |
+| `wa_delete_chat` | Asks the owner to approve deleting or clearing a chat |
 | `wa_get_approval` | Says whether the owner approved, and returns the result |
+
+</details>
+
+<details>
+<summary><strong>Groups</strong> (8 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_get_group_invite` | Returns the invite link of a group |
 | `wa_get_invite_info` | Says which group an invite leads to |
 | `wa_get_membership_requests` | Lists requests to join a group |
 | `wa_update_group` | Changes a group's subject, description, settings or invite link |
-| `wa_set_profile_picture` | Sets or removes the picture of the account or a group |
 | `wa_join_group` | Joins a group with an invite |
 | `wa_manage_group_members` | Adds members and answers requests; removing and admin changes need approval |
 | `wa_leave_group` | Asks the owner to approve leaving a group |
 | `wa_create_group` | Asks the owner to approve creating a group |
-| `wa_block_contact` | Unblocks at once; blocking needs approval |
+
+</details>
+
+<details>
+<summary><strong>Profile and contacts</strong> (4 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_update_my_profile` | Changes the account's name or about text |
+| `wa_set_profile_picture` | Sets or removes the picture of the account or a group |
 | `wa_save_contact` | Saves a number in the address book; deleting needs approval |
+| `wa_block_contact` | Unblocks at once; blocking needs approval |
+
+</details>
+
+<details>
+<summary><strong>Channels and statuses</strong> (9 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_list_channels` | Lists followed channels, or searches all channels |
 | `wa_get_channel_by_invite` | Says which channel a link leads to |
 | `wa_follow_channel` | Follows or stops following a channel |
 | `wa_create_channel` | Creates a channel |
 | `wa_update_channel` | Changes a channel's name, description, picture or allowed reactions |
 | `wa_manage_channel` | Accepts an admin invitation; admin changes, handing over and deleting need approval |
-| `wa_post_status` | Asks the owner to approve a text status |
 | `wa_post_to_channel` | Asks the owner to approve a channel post |
+| `wa_post_status` | Asks the owner to approve a text status |
 | `wa_delete_status` | Asks the owner to approve deleting a status |
-| `wa_delete_chat` | Asks the owner to approve deleting or clearing a chat |
+
+</details>
+
+<details>
+<summary><strong>WhatsApp Business</strong> (4 tools)</summary>
+
+| Tool | What it does |
+|---|---|
+| `wa_list_labels` | Lists WhatsApp Business labels, or the chats with one |
+| `wa_set_chat_labels` | Sets the WhatsApp Business labels of a chat |
 | `wa_get_customer_note` | Reads a WhatsApp Business customer note |
 | `wa_set_customer_note` | Writes a WhatsApp Business customer note |
+
+</details>
+
+<details>
+<summary><strong>Webhooks</strong> (7 tools)</summary>
+
+| Tool | What it does |
+|---|---|
 | `wa_get_webhook_setup_link` | Returns a one-time link to the page that adds, changes or deletes a webhook |
 | `wa_list_webhooks` | Lists every webhook, its chats and its state, without the secret |
-| `wa_list_webhook_deliveries` | Lists the latest deliveries of a webhook, without the message content |
 | `wa_set_webhook_chats` | Adds or removes the contacts and groups of a webhook, or switches it to all chats |
+| `wa_list_webhook_deliveries` | Lists the latest deliveries of a webhook, without the message content |
 | `wa_test_webhook` | Sends a signed test event to a webhook at once |
 | `wa_set_webhook_enabled` | Pauses or resumes a webhook |
 | `wa_delete_webhook` | Deletes a webhook |
+
+</details>
 
 `docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
 
@@ -639,8 +760,16 @@ While the tunnel runs, the server is reachable from the internet, protected by i
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. Report security problems privately, as described in [SECURITY.md](SECURITY.md). For help, see [SUPPORT.md](SUPPORT.md).
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start, and follow the [code of conduct](CODE_OF_CONDUCT.md). For questions and help, see [SUPPORT.md](SUPPORT.md).
+
+## Security
+
+Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, and never in a public issue. The [threat model](docs/ARCHITECTURE.md#threat-model) lists every threat and how the server handles it.
+
+## Acknowledgements
+
+Built on [whatsapp-web.js](https://wwebjs.dev), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Caddy](https://caddyserver.com). WhatsApp is a trademark of WhatsApp LLC; this project is independent and not affiliated with it or with Meta.
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE).
