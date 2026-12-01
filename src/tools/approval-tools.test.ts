@@ -169,6 +169,29 @@ describe("approval tools", () => {
     expect(port.changes).toHaveLength(1);
   });
 
+  it("says how long to wait after too many wrong passwords, and does nothing meanwhile", async () => {
+    const { id, port, serverPort } = await boot();
+    const ask = async () =>
+      String(
+        (await call("wa_delete_message", { account_id: id, message_id: MESSAGE })).data[
+          "approval_url"
+        ],
+      );
+    const first = await ask();
+    for (let index = 0; index < 4; index += 1) {
+      await page(first, serverPort, { form: { password: "guess", decision: "approve" } });
+    }
+    const second = await ask();
+    await page(second, serverPort, { form: { password: "guess", decision: "approve" } });
+
+    const right = await page(second, serverPort, {
+      form: { password: PASSWORD, decision: "approve" },
+    });
+    expect(right.status).toBe(429);
+    expect(right.body).toContain("accepted again at");
+    expect(port.changes).toEqual([]);
+  });
+
   it("does nothing when the owner declines", async () => {
     const { id, port, serverPort } = await boot();
     const asked = await call("wa_delete_message", { account_id: id, message_id: MESSAGE });

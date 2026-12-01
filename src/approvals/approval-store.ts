@@ -7,9 +7,20 @@ export const APPROVAL_LIFETIME_MS = 10 * 60 * 1000;
 /** Wrong passwords that lock one request. */
 export const ATTEMPTS_PER_REQUEST = 5;
 
-/** Wrong passwords across all requests that lock every approval for a while. */
-export const ATTEMPTS_PER_WINDOW = 20;
-export const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+/** After this many wrong passwords on any page, all are refused for a while. */
+export const ATTEMPTS_PER_LOCK = 5;
+
+/** The first wait. Each further one is twice as long, up to the longest. */
+export const FIRST_LOCK_MS = 15 * 60 * 1000;
+export const LONGEST_LOCK_MS = 24 * 60 * 60 * 1000;
+
+/** How long the given lock lasts, counted from 0. */
+export function lockMs(locks: number): number {
+  return Math.min(FIRST_LOCK_MS * 2 ** locks, LONGEST_LOCK_MS);
+}
+
+/** Wrong passwords are forgotten after this long without any, and not by a right one. */
+export const FORGET_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Old requests are dropped first when there are more, so that the memory stays bounded. */
 const MAX_REQUESTS = 200;
@@ -58,19 +69,28 @@ export type ApproveOutcome =
   | { readonly kind: "done" | "failed"; readonly result: ApprovalResult }
   | { readonly kind: "wrong_password"; readonly attemptsLeft: number }
   | { readonly kind: "not_waiting"; readonly state: ApprovalState }
+  /** Too many wrong passwords anywhere. The request still waits, and works again later. */
+  | { readonly kind: "locked"; readonly until: Date }
   | { readonly kind: "unavailable" };
 
 export type PasswordCheck = "match" | "wrong" | "locked";
 
 /**
- * Compares a password with the owner's, without revealing anything through its timing. Too many
- * wrong passwords on any page lock every use of the password until the window passes.
+ * Compares a password with the owner's, without revealing anything through its timing.
+ *
+ * A password may have only four characters, and the consent page is public, so the wait after
+ * wrong ones doubles. All 10,000 passwords of four digits then take years instead of days. A
+ * right password does not reset the wait: otherwise whoever guesses would gain new tries each
+ * time the owner approves something. The counts live in memory, so a restart ends a lock.
  */
 export class OwnerPassword {
   readonly #salt = randomBytes(16);
   readonly #hash: Buffer;
   readonly #now: () => number;
-  #failures: number[] = [];
+  #failures = 0;
+  #locks = 0;
+  #lastFailureAt = 0;
+  #lockedUntil = 0;
 
   constructor(password: string, now: () => number = Date.now) {
     this.#hash = this.#derive(password);
@@ -83,20 +103,30 @@ export class OwnerPassword {
 
   /** Checks a password that someone typed, and counts it when it is wrong. */
   check(candidate: string): PasswordCheck {
-    if (this.isLockedOut()) {
+    if (this.lockedUntil !== undefined) {
       return "locked";
     }
     if (this.matches(candidate)) {
       return "match";
     }
-    this.#failures.push(this.#now());
+    const now = this.#now();
+    if (now - this.#lastFailureAt > FORGET_AFTER_MS) {
+      this.#failures = 0;
+      this.#locks = 0;
+    }
+    this.#lastFailureAt = now;
+    this.#failures += 1;
+    if (this.#failures >= ATTEMPTS_PER_LOCK) {
+      this.#failures = 0;
+      this.#lockedUntil = now + lockMs(this.#locks);
+      this.#locks += 1;
+    }
     return "wrong";
   }
 
-  isLockedOut(): boolean {
-    const since = this.#now() - ATTEMPT_WINDOW_MS;
-    this.#failures = this.#failures.filter((at) => at > since);
-    return this.#failures.length >= ATTEMPTS_PER_WINDOW;
+  /** When passwords are accepted again, or undefined while they are. */
+  get lockedUntil(): Date | undefined {
+    return this.#now() < this.#lockedUntil ? new Date(this.#lockedUntil) : undefined;
   }
 
   #derive(value: string): Buffer {
@@ -180,8 +210,9 @@ export class ApprovalStore {
       return { kind: "not_waiting", state: request.state };
     }
     const check = this.#password.check(password);
-    if (check === "locked") {
-      return { kind: "not_waiting", state: "locked" };
+    const until = this.#password.lockedUntil;
+    if (check === "locked" && until !== undefined) {
+      return { kind: "locked", until };
     }
     if (check === "wrong") {
       request.attempts += 1;
