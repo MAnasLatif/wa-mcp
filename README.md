@@ -107,6 +107,18 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_send_to_many` | Asks the owner to approve one text to several chats |
 | `wa_remove_account` | Asks the owner to approve signing an account out and deleting it |
 | `wa_get_approval` | Says whether the owner approved, and returns the result |
+| `wa_get_group_invite` | Returns the invite link of a group |
+| `wa_get_invite_info` | Says which group an invite leads to |
+| `wa_get_membership_requests` | Lists requests to join a group |
+| `wa_update_group` | Changes a group's subject, description, settings or invite link |
+| `wa_set_profile_picture` | Sets or removes the picture of the account or a group |
+| `wa_join_group` | Joins a group with an invite |
+| `wa_manage_group_members` | Adds members and answers requests; removing and admin changes need approval |
+| `wa_leave_group` | Asks the owner to approve leaving a group |
+| `wa_create_group` | Asks the owner to approve creating a group |
+| `wa_block_contact` | Unblocks at once; blocking needs approval |
+| `wa_update_my_profile` | Changes the account's name or about text |
+| `wa_save_contact` | Saves a number in the address book; deleting needs approval |
 
 Deleting, writing to a new number and writing to several chats need your approval outside the conversation. Set `OWNER_PASSWORD` in `.env`. The client then gives you a link; on that page you see exactly what will happen and approve it with your password, which no client knows. The action runs once, and the link expires after 10 minutes.
 

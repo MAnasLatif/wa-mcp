@@ -7,10 +7,16 @@ import type {
   ChatSummary,
   ContactDetails,
   ContactView,
+  GroupSettings,
+  InviteInfo,
   LabelView,
   MediaFile,
+  MemberAction,
+  MemberResult,
+  MembershipRequest,
   MessageDetails,
   MessageView,
+  OutgoingFile,
   SendRequest,
   SentMessage,
   StatusUpdate,
@@ -109,6 +115,29 @@ export interface WebChat {
   sendSeen?(): Promise<boolean>;
   markUnread?(): Promise<void>;
   changeLabels?(labelIds: string[]): Promise<void>;
+  setSubject?(subject: string): Promise<boolean>;
+  setDescription?(description: string): Promise<boolean>;
+  setMessagesAdminsOnly?(adminsOnly?: boolean): Promise<boolean>;
+  setInfoAdminsOnly?(adminsOnly?: boolean): Promise<boolean>;
+  setAddMembersAdminsOnly?(adminsOnly?: boolean): Promise<boolean>;
+  setPicture?(media: InstanceType<typeof whatsapp.MessageMedia>): Promise<boolean>;
+  deletePicture?(): Promise<boolean>;
+  getInviteCode?(): Promise<string>;
+  revokeInvite?(): Promise<unknown>;
+  addParticipants?(
+    ids: string[],
+  ): Promise<
+    Readonly<Record<string, { readonly code: number; readonly message: string }>> | string
+  >;
+  removeParticipants?(ids: string[]): Promise<{ readonly status: number }>;
+  promoteParticipants?(ids: string[]): Promise<{ readonly status: number }>;
+  demoteParticipants?(ids: string[]): Promise<{ readonly status: number }>;
+  getGroupMembershipRequests?(): Promise<
+    ReadonlyArray<{ readonly id: unknown; readonly t?: number }>
+  >;
+  approveGroupMembershipRequests?(options: WebRequestOptions): Promise<readonly WebRequestResult[]>;
+  rejectGroupMembershipRequests?(options: WebRequestOptions): Promise<readonly WebRequestResult[]>;
+  leave?(): Promise<void>;
   getPinnedMessages?(): Promise<readonly WebMessage[]>;
   /** Asks the phone to send older messages of this chat. */
   syncHistory?(): Promise<boolean>;
@@ -124,6 +153,19 @@ export interface WebContact {
   readonly isGroup: boolean;
   readonly isBlocked: boolean;
   getAbout(): Promise<string | null>;
+  block?(): Promise<boolean>;
+  unblock?(): Promise<boolean>;
+}
+
+export interface WebRequestOptions {
+  requesterIds: string[];
+  sleep: null;
+}
+
+export interface WebRequestResult {
+  readonly requesterId: string | readonly string[] | null;
+  readonly error?: number;
+  readonly message: string;
 }
 
 /** A contact as `pageContacts` returns it from inside WhatsApp Web. */
@@ -171,6 +213,31 @@ export interface WebReader {
   getChatsByLabelId(labelId: string): Promise<readonly WebChat[]>;
   getBlockedContacts(): Promise<readonly WebContact[]>;
   getCommonGroups(contactId: string): Promise<readonly WebId[]>;
+  setProfilePicture(media: InstanceType<typeof whatsapp.MessageMedia>): Promise<boolean>;
+  deleteProfilePicture(): Promise<boolean>;
+  getInviteInfo(code: string): Promise<object>;
+  acceptInvite(code: string): Promise<string>;
+  createGroup(
+    title: string,
+    participants: string[],
+  ): Promise<
+    | {
+        readonly gid: WebId;
+        readonly participants: Readonly<
+          Record<string, { readonly statusCode: number; readonly message: string }>
+        >;
+      }
+    | string
+  >;
+  setDisplayName(name: string): Promise<boolean>;
+  setStatus(status: string): Promise<void>;
+  saveOrEditAddressbookContact(
+    phoneNumber: string,
+    firstName: string,
+    lastName: string,
+    syncToAddressbook?: boolean,
+  ): Promise<void>;
+  deleteAddressbookContact(phoneNumber: string): Promise<void>;
 }
 
 /** What whatsapp-web.js sends: a text, a file, a poll, a location or contact cards. */
@@ -559,6 +626,248 @@ export class WebPort implements WhatsAppPort {
         "WhatsApp Web did not pin or unpin this message. In a group, only admins can pin when the group allows it, and the library cannot pin in the account's own chat.",
       );
     }
+  }
+
+  async updateGroup(chatId: string, settings: GroupSettings): Promise<ChatDetails> {
+    const group = await this.#group(chatId);
+    const steps: Array<[unknown, ((value: never) => Promise<boolean>) | undefined, string]> = [
+      [settings.subject, group.setSubject?.bind(group), "the subject"],
+      [settings.description, group.setDescription?.bind(group), "the description"],
+      [settings.messagesAdminsOnly, group.setMessagesAdminsOnly?.bind(group), "who may send"],
+      [settings.infoAdminsOnly, group.setInfoAdminsOnly?.bind(group), "who may edit the info"],
+      [
+        settings.addMembersAdminsOnly,
+        group.setAddMembersAdminsOnly?.bind(group),
+        "who may add members",
+      ],
+    ];
+    for (const [value, change, what] of steps) {
+      if (value !== undefined) {
+        const accepted = await this.#within(this.#need(change, "change")(value as never));
+        if (!accepted) {
+          throw new AccountError(
+            `WhatsApp did not accept changing ${what}. Only group admins can change it when the group allows only them.`,
+          );
+        }
+      }
+    }
+    return this.getChat(chatId);
+  }
+
+  async setPicture(chatId: string | null, file: OutgoingFile | null): Promise<void> {
+    const media =
+      file === null
+        ? null
+        : new whatsapp.MessageMedia(file.mimeType, file.data.toString("base64"), file.fileName);
+    let accepted: boolean;
+    if (chatId === null) {
+      accepted = await this.#within(
+        media === null
+          ? this.#client.deleteProfilePicture()
+          : this.#client.setProfilePicture(media),
+      );
+    } else {
+      const group = await this.#group(chatId);
+      accepted = await this.#within(
+        media === null
+          ? this.#need(group.deletePicture?.bind(group), "remove the picture of")()
+          : this.#need(group.setPicture?.bind(group), "set the picture of")(media),
+      );
+    }
+    if (!accepted) {
+      throw new AccountError(
+        "WhatsApp did not accept the picture. Use a JPEG or PNG image; in a group, admins may be the only ones allowed.",
+      );
+    }
+  }
+
+  async getGroupInvite(chatId: string): Promise<string> {
+    const group = await this.#group(chatId);
+    try {
+      return await this.#within(this.#need(group.getInviteCode?.bind(group), "invite to")());
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new AccountError("Only group admins can see the invite link.");
+    }
+  }
+
+  async revokeGroupInvite(chatId: string): Promise<string> {
+    const group = await this.#group(chatId);
+    await this.#within(this.#need(group.revokeInvite?.bind(group), "revoke the invite of")());
+    return this.getGroupInvite(chatId);
+  }
+
+  async getInviteInfo(code: string): Promise<InviteInfo> {
+    let info: Record<string, unknown>;
+    try {
+      info = (await this.#within(this.#client.getInviteInfo(code))) as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new NotFoundError("This invite code is not valid, or it was revoked.");
+    }
+    const groupId = (info["id"] as WebId | undefined)?._serialized ?? null;
+    return {
+      groupId,
+      subject: typeof info["subject"] === "string" ? info["subject"] : null,
+      size: typeof info["size"] === "number" ? info["size"] : null,
+    };
+  }
+
+  async joinGroup(code: string): Promise<string> {
+    try {
+      return await this.#within(this.#client.acceptInvite(code));
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new AccountError("WhatsApp did not accept this invite. It may be revoked or full.");
+    }
+  }
+
+  async changeGroupMembers(
+    chatId: string,
+    action: MemberAction,
+    memberIds: readonly string[],
+  ): Promise<readonly MemberResult[]> {
+    const group = await this.#group(chatId);
+    const ids = [...memberIds];
+    if (action === "add") {
+      const result = await this.#within(
+        this.#need(group.addParticipants?.bind(group), "add to")(ids),
+      );
+      if (typeof result === "string") {
+        throw new AccountError(`WhatsApp did not add the members: ${result}`);
+      }
+      return ids.map((id) => {
+        const entry = result[id];
+        return {
+          id,
+          ok: entry?.code === 200,
+          message: entry?.message ?? "No answer for this member.",
+        };
+      });
+    }
+    if (action === "approve" || action === "reject") {
+      const decide =
+        action === "approve"
+          ? group.approveGroupMembershipRequests?.bind(group)
+          : group.rejectGroupMembershipRequests?.bind(group);
+      const results = await this.#within(
+        this.#need(decide, "answer requests of")({ requesterIds: ids, sleep: null }),
+      );
+      return ids.map((id) => {
+        const entry = results.find((candidate) =>
+          Array.isArray(candidate.requesterId)
+            ? candidate.requesterId.includes(id)
+            : candidate.requesterId === id,
+        );
+        return {
+          id,
+          ok: entry !== undefined && entry.error === undefined,
+          message: entry?.message ?? "No answer for this request.",
+        };
+      });
+    }
+    const change = {
+      remove: group.removeParticipants?.bind(group),
+      promote: group.promoteParticipants?.bind(group),
+      demote: group.demoteParticipants?.bind(group),
+    }[action];
+    const { status } = await this.#within(this.#need(change, `${action} members of`)(ids));
+    const ok = status === 200;
+    return ids.map((id) => ({
+      id,
+      ok,
+      message: ok ? "Done." : `WhatsApp answered with status ${status}. Only admins can do this.`,
+    }));
+  }
+
+  async listMembershipRequests(chatId: string): Promise<readonly MembershipRequest[]> {
+    const group = await this.#group(chatId);
+    const requests = await this.#within(
+      this.#need(group.getGroupMembershipRequests?.bind(group), "read the requests of")(),
+    );
+    return requests.map((request) => ({
+      id: (request.id as WebId | undefined)?._serialized ?? String(request.id),
+      requestedAt: isoDate(request.t),
+    }));
+  }
+
+  async leaveGroup(chatId: string): Promise<void> {
+    const group = await this.#group(chatId);
+    await this.#within(this.#need(group.leave?.bind(group), "leave")());
+  }
+
+  async createGroup(
+    name: string,
+    memberIds: readonly string[],
+  ): Promise<{ readonly chatId: string; readonly members: readonly MemberResult[] }> {
+    const result = await this.#within(this.#client.createGroup(name, [...memberIds]));
+    if (typeof result === "string") {
+      throw new AccountError(`WhatsApp did not create the group: ${result}`);
+    }
+    return {
+      chatId: result.gid._serialized,
+      members: memberIds.map((id) => {
+        const entry = result.participants[id];
+        return {
+          id,
+          ok: entry?.statusCode === 200,
+          message: entry?.message ?? "No answer for this member.",
+        };
+      }),
+    };
+  }
+
+  async setBlocked(contactId: string, blocked: boolean): Promise<void> {
+    let contact: WebContact;
+    try {
+      contact = await this.#within(this.#client.getContactById(contactId));
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new NotFoundError("WhatsApp has no contact with this ID.");
+    }
+    const change = blocked ? contact.block?.bind(contact) : contact.unblock?.bind(contact);
+    await this.#within(this.#need(change, blocked ? "block" : "unblock")());
+  }
+
+  async updateMyProfile(changes: {
+    readonly name?: string;
+    readonly about?: string;
+  }): Promise<void> {
+    if (changes.name !== undefined) {
+      const accepted = await this.#within(this.#client.setDisplayName(changes.name));
+      if (!accepted) {
+        throw new AccountError("WhatsApp did not accept the name.");
+      }
+    }
+    if (changes.about !== undefined) {
+      await this.#within(this.#client.setStatus(changes.about));
+    }
+  }
+
+  async saveContact(phoneNumber: string, firstName: string, lastName: string): Promise<void> {
+    await this.#within(
+      this.#client.saveOrEditAddressbookContact(phoneNumber, firstName, lastName, true),
+    );
+  }
+
+  async deleteSavedContact(phoneNumber: string): Promise<void> {
+    await this.#within(this.#client.deleteAddressbookContact(phoneNumber));
+  }
+
+  async #group(chatId: string): Promise<WebChat> {
+    const chat = await this.#chat(chatId);
+    if (!chat.isGroup) {
+      throw new AccountError("This chat is not a group.");
+    }
+    return chat;
   }
 
   /** Throws a clear error when whatsapp-web.js lacks a method that WhatsApp Web needs. */

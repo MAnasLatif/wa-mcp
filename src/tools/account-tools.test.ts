@@ -137,6 +137,18 @@ describe("account tools", () => {
       ["wa_send_to_many", false, false],
       ["wa_remove_account", false, true],
       ["wa_get_approval", true, false],
+      ["wa_get_group_invite", true, false],
+      ["wa_get_invite_info", true, false],
+      ["wa_get_membership_requests", true, false],
+      ["wa_update_group", false, false],
+      ["wa_set_profile_picture", false, false],
+      ["wa_join_group", false, false],
+      ["wa_manage_group_members", false, true],
+      ["wa_leave_group", false, true],
+      ["wa_create_group", false, false],
+      ["wa_block_contact", false, true],
+      ["wa_update_my_profile", false, false],
+      ["wa_save_contact", false, true],
     ]);
   });
 
@@ -146,7 +158,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(36);
+    expect(acting).toHaveLength(48);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }
