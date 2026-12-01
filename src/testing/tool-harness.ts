@@ -22,6 +22,8 @@ export interface Harness {
   call(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
   /** The names of every registered tool. */
   toolNames(): Promise<string[]>;
+  /** Every registered tool with its annotations. */
+  tools(): Promise<{ name: string; annotations: Record<string, unknown> }[]>;
   /** Adds an account, connects it to a fake WhatsApp, and returns both. */
   connected(name?: string): Promise<{ id: string; port: FakePort }>;
   stop(): Promise<void>;
@@ -71,6 +73,12 @@ export async function startHarness(variables: NodeJS.ProcessEnv = {}): Promise<H
     call,
     async toolNames() {
       return (await client.listTools()).tools.map((tool) => tool.name);
+    },
+    async tools() {
+      return (await client.listTools()).tools.map(({ name, annotations }) => ({
+        name,
+        annotations: { ...annotations },
+      }));
     },
     async connected(name = "Personal") {
       const added = await call("wa_add_account", { name });
