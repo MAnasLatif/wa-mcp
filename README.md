@@ -81,6 +81,15 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_get_contact` | Returns a contact and its about text |
 | `wa_find_number` | Says whether a phone number uses WhatsApp |
 | `wa_get_media` | Returns the file of a message unchanged, inline up to 4 MB, with a download link for 15 minutes |
+| `wa_send_message` | Sends a text, optionally as a reply, to a chat the account already has |
+| `wa_send_file` | Sends an image, video, audio, document or sticker up to 16 MB |
+| `wa_react_to_message` | Adds or removes a reaction |
+| `wa_edit_message` | Changes the text of one of the account's own messages |
+| `wa_forward_message` | Forwards a message to a chat the account already has |
+| `wa_star_message` | Stars or unstars a message |
+| `wa_update_chat` | Archives, pins, mutes or marks a chat as read or unread |
+
+Tools that send or change something are marked as such, so the client asks before they run. The same message to the same chat is refused for 10 minutes, and a send that WhatsApp does not confirm is reported as unknown and never repeated.
 
 Reading tools return text exactly as received and mark it as untrusted data. A newly linked account has only recent messages; the phone sends older ones over time.
 

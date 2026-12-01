@@ -1,13 +1,16 @@
 import { Readable } from "node:stream";
-import { AccountError, NotFoundError } from "../accounts/errors.js";
+import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type { SessionEvents, WhatsAppSession } from "../accounts/session.js";
 import type {
+  ChatChanges,
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
   MediaFile,
   MessageView,
+  SendRequest,
+  SentMessage,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
 
@@ -22,8 +25,21 @@ export class FakePort implements WhatsAppPort {
   files = new Map<string, { mimeType: string; fileName: string | null; bytes: Buffer }>();
   /** How many files were opened. */
   opened = 0;
+  /** Every send that reached this fake WhatsApp. */
+  sent: SendRequest[] = [];
+  /** Every change to a message, as "action:messageId:value". */
+  changes: string[] = [];
+  /** How the next send ends: normally, unconfirmed, or with an error. */
+  nextSend: "ok" | "unknown" | "error" = "ok";
   /** The last options that searchMessages received. */
   lastSearch: { query: string; chatId?: string; page: number; limit: number } | undefined;
+
+  /** The account's own ID. */
+  self: string | null = "999@c.us";
+
+  ownId(): string | null {
+    return this.self;
+  }
 
   async listChats(): Promise<readonly ChatSummary[]> {
     return this.chats;
@@ -68,6 +84,64 @@ export class FakePort implements WhatsAppPort {
 
   async findNumber(phoneNumber: string): Promise<string | null> {
     return this.numbers.get(phoneNumber) ?? null;
+  }
+
+  async send(request: SendRequest): Promise<SentMessage> {
+    this.sent.push(request);
+    const outcome = this.nextSend;
+    this.nextSend = "ok";
+    if (outcome === "unknown") {
+      throw new UnknownResultError(
+        "WhatsApp did not confirm the message in time, so it may or may not have been sent.",
+      );
+    }
+    if (outcome === "error") {
+      throw new Error("Evaluation failed");
+    }
+    return {
+      id: `true_${request.chatId}_SENT${this.sent.length}`,
+      sentAt: "2026-12-01T10:00:00.000Z",
+    };
+  }
+
+  async react(messageId: string, emoji: string): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`react:${messageId}:${emoji}`);
+  }
+
+  async editMessage(messageId: string, text: string): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`edit:${messageId}:${text}`);
+  }
+
+  async forwardMessage(messageId: string, chatId: string): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`forward:${messageId}:${chatId}`);
+  }
+
+  async starMessage(messageId: string, starred: boolean): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`star:${messageId}:${starred}`);
+  }
+
+  async updateChat(chatId: string, changes: ChatChanges): Promise<ChatDetails> {
+    const chat = await this.getChat(chatId);
+    const updated: ChatDetails = {
+      ...chat,
+      ...(changes.archived === undefined ? {} : { archived: changes.archived }),
+      ...(changes.pinned === undefined ? {} : { pinned: changes.pinned }),
+      ...(changes.muted === undefined ? {} : { muted: changes.muted }),
+      ...(changes.read === undefined ? {} : { unreadCount: changes.read ? 0 : 1 }),
+    };
+    this.chats = this.chats.map((candidate) => (candidate.id === chatId ? updated : candidate));
+    return updated;
+  }
+
+  /** Message IDs that contain "missing" do not exist. */
+  #known(messageId: string): void {
+    if (messageId.includes("missing")) {
+      throw new NotFoundError("WhatsApp Web has no message with this ID for this account.");
+    }
   }
 
   async openMedia(messageId: string): Promise<MediaFile> {

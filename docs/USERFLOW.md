@@ -48,7 +48,7 @@ If the code expires, the client asks for a new one. After ten codes without a sc
 3. The server returns text unchanged, marked as untrusted data, and files as short-lived links or unmodified content.
 4. When a chat has no older messages yet, the server asks the phone for them and says so.
 
-## Send and change (planned)
+## Send and change (ordinary actions implemented, approval outside the conversation planned)
 
 ```mermaid
 flowchart TD
@@ -66,7 +66,7 @@ flowchart TD
     known -->|No| unknown["Report it as unknown, and never retry"]
 ```
 
-The confirmation for other changes is decided in [issue 2](https://github.com/MAnasLatif/wa-mcp/issues/2), and for status and channel posts in [issue 3](https://github.com/MAnasLatif/wa-mcp/issues/3).
+Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
 ## Session expires (planned)
 

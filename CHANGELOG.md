@@ -17,6 +17,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - A Cloudflare Tunnel with the Compose profile `tunnel`, for testing on a computer, and a guide to connect Claude Desktop
 - Tools that read chats, messages and contacts, and look up phone numbers
 - Files of messages, unchanged, inline and through short-lived download links
+- Sending messages and files, reactions, edits, forwards, stars and chat changes, with protection against repeats
 
 ### Removed
 

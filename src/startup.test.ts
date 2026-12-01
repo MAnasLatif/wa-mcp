@@ -245,7 +245,7 @@ describe("start", () => {
     // before reading it, the unread bytes make the connection reset, and the client sometimes
     // sees ECONNRESET instead of the answer.
     const reply = await send(port, {
-      headers: { "content-length": String(1024 * 1024 + 1) },
+      headers: { "content-length": String(24 * 1024 * 1024 + 1) },
       body: "",
     });
 

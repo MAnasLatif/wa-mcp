@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, and delivering files. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, reading chats, messages and contacts, delivering files, and ordinary sending and changes. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -142,7 +142,15 @@ Backups are snapshots of the volume or the disk, made by the host. To move a ser
 
 ## Sending
 
-A send is recorded before it is handed to WhatsApp. If the result is unknown, the server reports it as unknown and never repeats it, because a repeated message cannot be taken back.
+Ordinary sends and changes need a preview and the client's own prompt (decision D27). Every tool that sends or changes is marked as not read-only, so clients ask the owner before it runs, and its description asks the client to show the account, the chat and the content first.
+
+- A message, a file or a forward goes only to a chat in the account's chat list, or to the account's own chat, which reaches nobody else (decision D29). Any other chat is a new recipient, which needs approval outside the conversation.
+- A send is recorded in a journal before it is handed to WhatsApp, keyed by a hash of the account, the chat, the content and the reply. The same send within 10 minutes is refused, unless the client sets `allow_repeat`. The journal keeps no content.
+- whatsapp-web.js waits until WhatsApp's server has the message. If that takes more than 30 seconds, or any error follows the hand-over, the result is reported as unknown and recorded. The server never repeats it, and a repeat asks the client to read the chat first.
+- Files are sent from base64, up to 16 MB, as WhatsApp chooses or as a document, voice note or sticker. Requests may therefore be 24 MB, but only after the token was checked.
+- Edits are allowed only on the account's own messages; WhatsApp accepts them for 15 minutes.
+
+Measured with a real account, in its own chat: a message took 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
 
 ## Environments
 

@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { NotFoundError } from "../accounts/errors.js";
+import { NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import {
   type PageContact,
   pageContacts,
@@ -78,11 +78,17 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     getContactById: vi.fn(async () => webContact()),
     getNumberId: vi.fn(async () => id("923001234567@c.us")),
     getMessageById: vi.fn(async () => null),
+    sendMessage: vi.fn(async () => webMessage({ fromMe: true })),
     ...overrides,
   };
 }
 
 describe("WebPort", () => {
+  it("knows the account's own ID once WhatsApp Web is ready", () => {
+    expect(new WebPort(reader()).ownId()).toBeNull();
+    expect(new WebPort(reader({ info: { wid: id("999@c.us") } })).ownId()).toBe("999@c.us");
+  });
+
   it("lists chats as plain data", async () => {
     const port = new WebPort(reader());
 
@@ -413,6 +419,179 @@ describe("WebPort", () => {
     const port = new WebPort(reader({ getMessageById: () => new Promise(() => undefined) }), 20);
 
     await expect(port.openMedia("false_1@c.us_A")).rejects.toThrow("did not answer in time");
+  });
+  it("sends text and waits until WhatsApp's server has it", async () => {
+    const sendMessage = vi.fn(async () =>
+      webMessage({ id: id("true_1@c.us_X"), fromMe: true, timestamp: 1_796_083_200 }),
+    );
+    const port = new WebPort(reader({ sendMessage }));
+
+    expect(await port.send({ chatId: "1@c.us", text: "Hi", replyTo: "false_1@c.us_Q" })).toEqual({
+      id: "true_1@c.us_X",
+      sentAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect(sendMessage).toHaveBeenCalledWith("1@c.us", "Hi", {
+      waitUntilMsgSent: true,
+      quotedMessageId: "false_1@c.us_Q",
+    });
+  });
+
+  it.each([
+    ["document", { sendMediaAsDocument: true }],
+    ["voice_note", { sendAudioAsVoice: true }],
+    ["sticker", { sendMediaAsSticker: true }],
+    ["auto", {}],
+  ] as const)("sends a file as %s, unchanged", async (sendAs, flags) => {
+    const sendMessage = vi.fn(async () => webMessage({ fromMe: true, timestamp: 0 }));
+    const port = new WebPort(reader({ sendMessage }));
+    const data = Buffer.from([0, 1, 2, 255]);
+
+    const sent = await port.send({
+      chatId: "1@c.us",
+      text: "Caption",
+      file: { data, mimeType: "application/pdf", fileName: "a.pdf", sendAs },
+    });
+
+    const [chatId, media, options] = sendMessage.mock.calls[0] as unknown as [
+      string,
+      { mimetype: string; data: string; filename: string },
+      Record<string, unknown>,
+    ];
+    expect(chatId).toBe("1@c.us");
+    expect(media).toMatchObject({ mimetype: "application/pdf", filename: "a.pdf" });
+    expect(Buffer.from(media.data, "base64").equals(data)).toBe(true);
+    expect(options).toEqual({ waitUntilMsgSent: true, caption: "Caption", ...flags });
+    expect(sent.sentAt).toMatch(/^\d{4}-/);
+  });
+
+  it("sends a file without a caption", async () => {
+    const sendMessage = vi.fn(async () => webMessage({ fromMe: true }));
+    const port = new WebPort(reader({ sendMessage }));
+
+    await port.send({
+      chatId: "1@c.us",
+      file: { data: Buffer.from("x"), mimeType: "image/png", fileName: null, sendAs: "auto" },
+    });
+
+    expect((sendMessage.mock.calls[0] as unknown[] | undefined)?.[2]).toEqual({
+      waitUntilMsgSent: true,
+    });
+  });
+
+  it("reports a send without confirmation as an unknown result", async () => {
+    const port = new WebPort(reader({ sendMessage: () => new Promise(() => undefined) }), 20);
+
+    await expect(port.send({ chatId: "1@c.us", text: "Hi" })).rejects.toThrow(UnknownResultError);
+  });
+
+  it("calls message methods on their message", async () => {
+    const calls: string[] = [];
+    const message = webMessage({
+      fromMe: true,
+      react(this: WebMessage, reaction: string) {
+        calls.push(`react ${this.id._serialized} ${reaction}`);
+        return Promise.resolve();
+      },
+      edit(this: WebMessage, content: string) {
+        calls.push(`edit ${this.id._serialized} ${content}`);
+        return Promise.resolve(this);
+      },
+      forward(this: WebMessage, chatId: string) {
+        calls.push(`forward ${this.id._serialized} ${chatId}`);
+        return Promise.resolve();
+      },
+      star(this: WebMessage) {
+        calls.push(`star ${this.id._serialized}`);
+        return Promise.resolve();
+      },
+      unstar(this: WebMessage) {
+        calls.push(`unstar ${this.id._serialized}`);
+        return Promise.resolve();
+      },
+    });
+    const port = new WebPort(reader({ getMessageById: async () => message }));
+
+    await port.react("m", "👍");
+    await port.editMessage("m", "New");
+    await port.forwardMessage("m", "2@c.us");
+    await port.starMessage("m", true);
+    await port.starMessage("m", false);
+
+    const mine = "false_111@c.us_ABC";
+    expect(calls).toEqual([
+      `react ${mine} 👍`,
+      `edit ${mine} New`,
+      `forward ${mine} 2@c.us`,
+      `star ${mine}`,
+      `unstar ${mine}`,
+    ]);
+  });
+
+  it("edits only the account's own messages, and explains a refused edit", async () => {
+    const theirs = new WebPort(
+      reader({ getMessageById: async () => webMessage({ edit: async () => ({}) }) }),
+    );
+    await expect(theirs.editMessage("m", "x")).rejects.toThrow("own messages");
+
+    const late = new WebPort(
+      reader({ getMessageById: async () => webMessage({ fromMe: true, edit: async () => null }) }),
+    );
+    await expect(late.editMessage("m", "x")).rejects.toThrow("15 minutes");
+  });
+
+  it("explains an action that the library cannot do, and an unknown message", async () => {
+    const plain = new WebPort(reader({ getMessageById: async () => webMessage({ fromMe: true }) }));
+    await expect(plain.react("m", "👍")).rejects.toThrow("cannot react to");
+    await expect(plain.starMessage("m", true)).rejects.toThrow("cannot star");
+
+    const missing = new WebPort(reader({ getMessageById: async () => null }));
+    await expect(missing.react("m", "👍")).rejects.toThrow(NotFoundError);
+    const failing = new WebPort(
+      reader({ getMessageById: async () => Promise.reject(new Error("x")) }),
+    );
+    await expect(failing.forwardMessage("m", "1@c.us")).rejects.toThrow(NotFoundError);
+  });
+
+  it("changes a chat step by step, and returns its new state", async () => {
+    const calls: string[] = [];
+    const record = (name: string) =>
+      async function (this: WebChat): Promise<never> {
+        calls.push(`${name} ${this.id._serialized}`);
+        return undefined as never;
+      };
+    const chat = webChat({
+      archive: record("archive"),
+      unarchive: record("unarchive"),
+      pin: record("pin"),
+      unpin: record("unpin"),
+      mute: record("mute"),
+      unmute: record("unmute"),
+      sendSeen: record("seen"),
+      markUnread: async function (this: WebChat) {
+        calls.push(`unread ${this.id._serialized}`);
+      },
+    });
+    const port = new WebPort(reader({ getChatById: async () => chat }));
+
+    await port.updateChat("111@c.us", { archived: true, pinned: false, muted: true, read: false });
+    await port.updateChat("111@c.us", { archived: false, pinned: true, muted: false, read: true });
+    expect(calls).toEqual([
+      "archive 111@c.us",
+      "unpin 111@c.us",
+      "mute 111@c.us",
+      "unread 111@c.us",
+      "unarchive 111@c.us",
+      "pin 111@c.us",
+      "unmute 111@c.us",
+      "seen 111@c.us",
+    ]);
+    expect(await port.updateChat("111@c.us", {})).toMatchObject({ id: "111@c.us" });
+  });
+
+  it("explains a chat change that the library cannot do", async () => {
+    const port = new WebPort(reader());
+
+    await expect(port.updateChat("111@c.us", { archived: true })).rejects.toThrow("cannot change");
   });
 });
 

@@ -36,6 +36,7 @@ class FakeClient extends EventEmitter {
   readonly getContactById = vi.fn();
   readonly getNumberId = vi.fn(async () => null);
   readonly getMessageById = vi.fn(async () => null);
+  readonly sendMessage = vi.fn();
 }
 
 function create(client = new FakeClient()) {
