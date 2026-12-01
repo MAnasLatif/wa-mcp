@@ -4,6 +4,14 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- A guide to run the server behind an existing nginx, and which headers it reads
+
+### Fixed
+
+- With an empty `PORT`, as the guide had it, the container never became healthy and Caddy never started. 0.1.0 and 0.2.0 are affected; `PORT=3000` in `.env` avoids it (#92)
+
 ## [0.2.0] - 2026-12-01
 
 **Update if you run 0.1.0:** it cannot give approvals in a browser. Download `compose.yaml` and `chromium-seccomp.json` again, then run `docker compose pull && docker compose up --detach --remove-orphans`. The accounts stay. Without `--remove-orphans`, the old HTTPS service keeps ports 80 and 443. See [From 0.1 to 0.2](https://github.com/MAnasLatif/wa-mcp#maintain-your-server).

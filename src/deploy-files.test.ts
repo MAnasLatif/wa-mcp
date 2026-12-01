@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { loadConfiguration } from "./config/configuration.js";
+import { MAX_REQUEST_BYTES } from "./server/mcp-server.js";
 import { startHarness } from "./testing/tool-harness.js";
 
 const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
@@ -136,5 +138,52 @@ describe("files for running the published image", () => {
         }
       }
     }
+  });
+
+  // Compose passes every setting that .env leaves empty as an empty string. The health check of
+  // 0.2.0 then called port 80, so the documented settings never became healthy.
+  it.each([
+    ["missing", undefined, 3000],
+    ["empty", "", 3000],
+    ["blank", "  ", 3000],
+    ["set", "3100", 3100],
+  ])("checks the health on the port of the server when PORT is %s", (_name, value, expected) => {
+    const check = /HEALTHCHECK[\s\S]*?CMD (\[.*\])/.exec(read("Dockerfile"))?.[1] ?? "[]";
+    const [program, flag, script] = JSON.parse(check) as string[];
+    const { PORT: _ignored, ...rest } = process.env;
+    const asked = execFileSync(
+      process.execPath,
+      [
+        flag ?? "",
+        `globalThis.fetch = async (url) => (console.log(url), { ok: true }); ${script ?? ""}`,
+      ],
+      { env: { ...rest, ...(value === undefined ? {} : { PORT: value }) } },
+    );
+
+    expect(program).toBe("node");
+    expect(asked.toString().trim()).toBe(`http://127.0.0.1:${expected}/health`);
+  });
+
+  it("starts from the example settings with every optional one left empty", () => {
+    const settings = Object.fromEntries(
+      [...read(".env.example").matchAll(/^(\w+)=(.*)$/gm)].map((match) => [match[1], match[2]]),
+    );
+    const configuration = loadConfiguration({
+      ...settings,
+      NODE_ENV: "production",
+      PUBLIC_URL: "https://wa.example.com",
+      MCP_ACCESS_TOKEN: "x".repeat(64),
+    });
+
+    expect(configuration).toMatchObject({ port: 3000, ownerPassword: undefined });
+  });
+
+  it("gives nginx the limits that the server has", () => {
+    const block = /```nginx\n([\s\S]*?)```/.exec(read("README.md"))?.[1] ?? "";
+    const megabytes = Number(/client_max_body_size (\d+)m;/.exec(block)?.[1]);
+
+    expect(megabytes * 1024 * 1024).toBeGreaterThanOrEqual(MAX_REQUEST_BYTES);
+    expect(block).toContain("proxy_set_header Host $host;");
+    expect(block).toContain("access_log off;");
   });
 });
