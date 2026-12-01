@@ -4,27 +4,36 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
-### Fixed
+## [0.2.0] - 2026-12-01
 
-- Approvals could not be given in a browser, because its policy made the browser hide the origin of the form (#83)
+**Update if you run 0.1.0:** it cannot give approvals in a browser. Download `compose.yaml` and `chromium-seccomp.json` again, then run `docker compose pull && docker compose up --detach --remove-orphans`. The accounts stay. Without `--remove-orphans`, the old HTTPS service keeps ports 80 and 443. See [From 0.1 to 0.2](https://github.com/MAnasLatif/wa-mcp#maintain-your-server).
 
 ### Added
 
-- A step-by-step guide to run the published image on your own server
-- `compose.yaml` and `.env.example`, as `env.example`, attached to every release
-- `compose.dev.yaml` for development and `compose.tunnel.yaml` for a test with Claude
-- Tools to send and answer WhatsApp events: `wa_send_event` and `wa_respond_to_event`
-- `wa_update_channel` also changes a channel's picture and allowed reactions
-- A README section on limitations, and a threat model in ARCHITECTURE
+- OAuth for clients, with a consent page that chooses each client's accounts and actions, and tokens that expire and can be revoked. It is on when `OWNER_PASSWORD` is set
+- `wa_set_default_account`, `wa_list_clients` and `wa_revoke_client`
 - A sign-in page at a link that expires, which shows the current QR code or pairing code and the result
 - `wa_request_pairing_code`, to link a phone by typing a code instead of scanning
-- OAuth for clients, with a consent page that chooses each client's accounts and actions, and tokens that expire and can be revoked
-- `wa_set_default_account`, `wa_list_clients` and `wa_revoke_client`
-- `chromium-seccomp.json`, so that Chromium runs with its own sandbox in Docker; every release carries it
+- Tools to send and answer WhatsApp events: `wa_send_event` and `wa_respond_to_event`
+- `wa_update_channel` also changes a channel's picture and allowed reactions
+- A step-by-step guide to run, update, back up and move your own server, the limitations, and a threat model
+- `compose.yaml`, `chromium-seccomp.json` and `env.example` with every release, and its part of this changelog in its notes
 
 ### Changed
 
-- `compose.yaml` runs the published image with Caddy, with `docker compose up` and no profile. Building from the source moved to `compose.dev.yaml`, and the tunnel to `compose.tunnel.yaml`
+- `compose.yaml` runs the published image with Caddy, with `docker compose up` and no profile. Building from the source moved to `compose.dev.yaml`, and the tunnel to `compose.tunnel.yaml`. The HTTPS service is now called `caddy`
+- Reading tools accept calls without `account_id` and then use the client's default account. `wa_list_accounts` also returns `default_account_id`
+
+### Fixed
+
+- Approvals could not be given in a browser, because the policy of the page made the browser hide the origin of the form (#83)
+- The documented backup failed in a folder that belongs to root (#88)
+- A channel without a name is listed with an empty name
+
+### Security
+
+- Chromium runs with its own sandbox in Docker, through `chromium-seccomp.json` (#77)
+- `cross-spawn`, a development dependency with a critical advisory, is no longer installed. The images never contained it (#85)
 
 ## [0.1.0] - 2026-12-01
 
@@ -57,5 +66,6 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MAnasLatif/wa-mcp/releases/tag/v0.1.0

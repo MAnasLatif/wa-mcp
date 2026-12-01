@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { startHarness } from "./testing/tool-harness.js";
 
 const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
@@ -59,6 +61,80 @@ describe("files for running the published image", () => {
 
     for (const setting of new Set(settings)) {
       expect(example).toMatch(new RegExp(`^${setting}=`, "m"));
+    }
+  });
+
+  it("names the version of package.json wherever an example pins one", () => {
+    const { version } = JSON.parse(read("package.json")) as { version: string };
+    const minor = version.split(".").slice(0, 2).join(".");
+    for (const name of ["README.md", "compose.yaml", ".env.example"]) {
+      const pinned = [...read(name).matchAll(/wa-mcp:(\d+(?:\.\d+)+)/g)].map((match) => match[1]);
+      expect([name, pinned.length > 0]).toEqual([name, true]);
+      for (const pin of pinned) {
+        expect([name, pin]).toEqual([name, pin === minor ? minor : version]);
+      }
+    }
+    expect(read("README.md")).toContain(`download/v${version}`);
+  });
+
+  it("has a part of the changelog for the version, which becomes the notes of its release", () => {
+    const { version } = JSON.parse(read("package.json")) as { version: string };
+    const script = new URL("../.github/scripts/changelog-section.sh", import.meta.url).pathname;
+    const changelog = new URL("../CHANGELOG.md", import.meta.url).pathname;
+    const section = (wanted: string) =>
+      execFileSync(script, [wanted, changelog], { stdio: "pipe" });
+
+    const notes = section(version).toString();
+    expect(notes).toContain("### ");
+    expect(notes).not.toMatch(/^## |^\[/m);
+    expect(() => section("99.0.0")).toThrow("no section for 99.0.0");
+    // A dot must not stand for any character, or 0.2.0 would also match 0x2y0.
+    expect(() => section(version.replaceAll(".", "x"))).toThrow();
+  });
+
+  it("lists every tool in the README, and no other", async () => {
+    const harness = await startHarness();
+    try {
+      const listed = [...read("README.md").matchAll(/^\| `(wa_\w+)` \|/gm)].map(
+        (match) => match[1],
+      );
+      expect(listed.sort()).toEqual((await harness.toolNames()).sort());
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it("links only to files and headings that exist", () => {
+    const anchors = (name: string) =>
+      [...read(name).matchAll(/^#+ (.+)$/gm)].map((match) =>
+        (match[1] ?? "")
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+          .replaceAll(" ", "-"),
+      );
+    const documents = [
+      "README.md",
+      "SUPPORT.md",
+      "SECURITY.md",
+      "CONTRIBUTING.md",
+      "docs/SRS.md",
+      "docs/ARCHITECTURE.md",
+      "docs/USERFLOW.md",
+    ];
+    for (const name of documents) {
+      for (const [, target = ""] of read(name).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+        const [path = "", anchor] = target.split("#");
+        const file =
+          path === "" ? name : new URL(path, `file:///${name}`).pathname.replace(/^\//, "");
+        expect([name, target, existsSync(new URL(`../${file}`, import.meta.url))]).toEqual([
+          name,
+          target,
+          true,
+        ]);
+        if (anchor !== undefined) {
+          expect([name, target, anchors(file).includes(anchor)]).toEqual([name, target, true]);
+        }
+      }
     }
   });
 });
