@@ -130,6 +130,8 @@ describe("account tools", () => {
       ["wa_send_location", false, false],
       ["wa_send_contact_card", false, false],
       ["wa_vote_poll", false, false],
+      ["wa_send_event", false, false],
+      ["wa_respond_to_event", false, false],
       ["wa_pin_message", false, false],
       ["wa_set_chat_labels", false, false],
       ["wa_delete_message", false, true],
@@ -170,7 +172,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(60);
+    expect(acting).toHaveLength(62);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

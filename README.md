@@ -306,6 +306,8 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_send_location` | Sends a location |
 | `wa_send_contact_card` | Sends contacts as cards |
 | `wa_vote_poll` | Votes in a poll |
+| `wa_send_event` | Sends an event invitation |
+| `wa_respond_to_event` | Answers an event: going, not going or maybe |
 | `wa_pin_message` | Pins or unpins a message for everyone |
 | `wa_set_chat_labels` | Sets the WhatsApp Business labels of a chat |
 | `wa_delete_message` | Asks the owner to approve deleting a message |
@@ -329,7 +331,7 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_get_channel_by_invite` | Says which channel a link leads to |
 | `wa_follow_channel` | Follows or stops following a channel |
 | `wa_create_channel` | Creates a channel |
-| `wa_update_channel` | Changes a channel's name or description |
+| `wa_update_channel` | Changes a channel's name, description, picture or allowed reactions |
 | `wa_manage_channel` | Accepts an admin invitation; admin changes, handing over and deleting need approval |
 | `wa_post_status` | Asks the owner to approve a text status |
 | `wa_post_to_channel` | Asks the owner to approve a channel post |
@@ -351,7 +353,7 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measuremen
 Know these before you connect a number.
 
 - **Unofficial library.** The server uses [whatsapp-web.js](https://wwebjs.dev), which drives WhatsApp Web in a browser. WhatsApp may block a number that uses it, and a change to WhatsApp Web can break features until the library is updated. Use a number that you can afford to lose.
-- **Not every WhatsApp feature.** The library has deprecated buttons and lists, so the server does not send them, and it does not support communities. Text statuses were tested with a real account; statuses with media are not offered. `docs/ARCHITECTURE.md` lists every method of the library and what covers it.
+- **Not every WhatsApp feature.** The library has deprecated buttons and lists, so the server does not send them, and it does not support communities. Text statuses were tested with a real account; statuses with media are not offered. Events can be sent and answered, but not changed, canceled or given a call link, because WhatsApp Web no longer has what the library uses for that ([#79](https://github.com/MAnasLatif/wa-mcp/issues/79)). `docs/ARCHITECTURE.md` lists every method of the library and what covers it.
 - **History.** A newly linked account has only what WhatsApp synced to it. The server asks the phone for older messages, but it cannot reach further back than WhatsApp allows, and WhatsApp removes old files from its servers after some weeks.
 - **Exactly once is not guaranteed.** If the server or WhatsApp stops in the middle of a send, nobody can know whether the message arrived. The server then reports the result as unknown and never repeats it; read the chat to check.
 - **Clients differ.** Each client decides how it shows images, plays audio, opens files and asks before an action. The server passes every file unchanged; a client that cannot open a format cannot read or transcribe it.

@@ -3,12 +3,15 @@ import whatsapp, { type Contact } from "whatsapp-web.js";
 import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type {
   ChannelAdminAction,
+  ChannelReactions,
   ChannelView,
   ChatChanges,
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
+  EventResponse,
+  EventView,
   GroupSettings,
   InviteInfo,
   LabelView,
@@ -18,6 +21,7 @@ import type {
   MembershipRequest,
   MessageDetails,
   MessageView,
+  OutgoingEvent,
   OutgoingFile,
   SendRequest,
   SentMessage,
@@ -53,6 +57,16 @@ export interface WebMessage {
   };
   readonly pollName?: string;
   readonly pollOptions?: ReadonlyArray<string | { readonly name: string }>;
+  /** The raw message of WhatsApp Web, which alone holds the details of an event. */
+  readonly _data?: {
+    readonly eventName?: string;
+    readonly eventDescription?: string | null;
+    readonly eventStartTime?: number;
+    readonly eventEndTime?: number | null;
+    readonly eventLocation?: { readonly name?: string } | null;
+    readonly eventJoinLink?: string | null;
+    readonly isEventCanceled?: boolean;
+  };
   downloadMediaStream?(options: { chunkSize: number }): Promise<WebMediaStream | undefined>;
   react?(reaction: string): Promise<void>;
   getReactions?(): Promise<
@@ -264,6 +278,7 @@ export interface WebReader {
     options: { shouldDismissSelfAsAdmin: boolean },
   ): Promise<boolean>;
   revokeStatusMessage(messageId: string): Promise<void>;
+  sendResponseToScheduledEvent(response: number, eventMessageId: string): Promise<boolean>;
 }
 
 export interface WebChannel {
@@ -273,6 +288,40 @@ export interface WebChannel {
   readonly isMuted?: boolean;
   setSubject?(subject: string): Promise<boolean>;
   setDescription?(description: string): Promise<boolean>;
+  setProfilePicture?(media: InstanceType<typeof whatsapp.MessageMedia>): Promise<boolean>;
+  setReactionSetting?(reactionCode: number): Promise<boolean>;
+}
+
+/** The codes of whatsapp-web.js for an answer to an event. */
+const EVENT_RESPONSE_CODES: Readonly<Record<EventResponse, number>> = {
+  none: 0,
+  going: 1,
+  not_going: 2,
+  maybe: 3,
+};
+
+/** The codes of whatsapp-web.js for the reactions of a channel. */
+const CHANNEL_REACTION_CODES: Readonly<Record<ChannelReactions, number>> = {
+  none: 0,
+  basic: 1,
+  all: 2,
+};
+
+const EVENT_TYPE = "event_creation";
+
+/**
+ * Builds the library's event. Its call link and its edits use modules that WhatsApp Web no longer
+ * has (checked with WhatsApp Web 2.3000.1056643362), so events are sent without a call link.
+ * Without "none", the library would ask for one and fail after the hand-over.
+ */
+function toScheduledEvent(event: OutgoingEvent): InstanceType<typeof whatsapp.ScheduledEvent> {
+  return new whatsapp.ScheduledEvent(event.name, event.startTime, {
+    messageSecret: undefined,
+    callType: "none",
+    ...(event.endTime === undefined ? {} : { endTime: event.endTime }),
+    ...(event.description === undefined ? {} : { description: event.description }),
+    ...(event.location === undefined ? {} : { location: event.location }),
+  });
 }
 
 /** What whatsapp-web.js sends: a text, a file, a poll, a location or contact cards. */
@@ -280,6 +329,7 @@ export type WebContent =
   | string
   | InstanceType<typeof whatsapp.MessageMedia>
   | InstanceType<typeof whatsapp.Poll>
+  | InstanceType<typeof whatsapp.ScheduledEvent>
   | InstanceType<typeof whatsapp.Location>
   | Contact[];
 
@@ -434,8 +484,10 @@ export class WebPort implements WhatsAppPort {
       ...(request.replyTo === undefined ? {} : { quotedMessageId: request.replyTo }),
     };
     let content: WebContent;
-    const { file, poll, location, contactIds } = request;
-    if (poll !== undefined) {
+    const { file, poll, event, location, contactIds } = request;
+    if (event !== undefined) {
+      content = toScheduledEvent(event);
+    } else if (poll !== undefined) {
       content = new whatsapp.Poll(poll.question, [...poll.options], {
         allowMultipleAnswers: poll.allowMultiple,
         messageSecret: undefined,
@@ -638,6 +690,21 @@ export class WebPort implements WhatsAppPort {
       throw new AccountError("This message is not a poll.");
     }
     await this.#within(this.#need(message.vote?.bind(message), "vote on")([...options]));
+  }
+
+  async respondToEvent(messageId: string, response: EventResponse): Promise<void> {
+    const message = await this.#message(messageId);
+    if (message.type !== EVENT_TYPE) {
+      throw new AccountError("This message is not an event.");
+    }
+    const done = await this.#within(
+      this.#client.sendResponseToScheduledEvent(EVENT_RESPONSE_CODES[response], messageId),
+    );
+    if (!done) {
+      throw new AccountError(
+        "WhatsApp Web could not answer this event. Read the chat and try again.",
+      );
+    }
   }
 
   async pinMessage(messageId: string, durationSeconds: number | null): Promise<void> {
@@ -943,14 +1010,36 @@ export class WebPort implements WhatsAppPort {
 
   async updateChannel(
     channelId: string,
-    changes: { readonly name?: string; readonly description?: string },
+    changes: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly picture?: OutgoingFile;
+      readonly reactions?: ChannelReactions;
+    },
   ): Promise<void> {
     const channel = (await this.#chat(channelId)) as unknown as WebChannel;
-    for (const [value, change] of [
-      [changes.name, channel.setSubject?.bind(channel)],
-      [changes.description, channel.setDescription?.bind(channel)],
-    ] as const) {
-      if (value !== undefined && !(await this.#within(this.#need(change, "change")(value)))) {
+    const { name, description, picture, reactions } = changes;
+    const steps: Array<() => Promise<boolean>> = [];
+    if (name !== undefined) {
+      steps.push(() => this.#need(channel.setSubject?.bind(channel), "change")(name));
+    }
+    if (description !== undefined) {
+      steps.push(() => this.#need(channel.setDescription?.bind(channel), "change")(description));
+    }
+    if (picture !== undefined) {
+      const media = new whatsapp.MessageMedia(
+        picture.mimeType,
+        picture.data.toString("base64"),
+        picture.fileName,
+      );
+      steps.push(() => this.#need(channel.setProfilePicture?.bind(channel), "change")(media));
+    }
+    if (reactions !== undefined) {
+      const code = CHANNEL_REACTION_CODES[reactions];
+      steps.push(() => this.#need(channel.setReactionSetting?.bind(channel), "change")(code));
+    }
+    for (const step of steps) {
+      if (!(await this.#within(step()))) {
         throw new AccountError(
           "WhatsApp did not accept the change. Only channel admins can make it.",
         );
@@ -1212,6 +1301,10 @@ export function toMessageView(message: WebMessage): MessageView {
       },
     };
   }
+  const event = toEventView(message);
+  if (event !== undefined) {
+    return { ...view, event };
+  }
   if (message.type === "poll_creation" && message.pollName !== undefined) {
     return {
       ...view,
@@ -1224,6 +1317,23 @@ export function toMessageView(message: WebMessage): MessageView {
     };
   }
   return view;
+}
+
+function toEventView(message: WebMessage): EventView | undefined {
+  const data = message._data;
+  const startTime = isoDate(data?.eventStartTime);
+  if (message.type !== EVENT_TYPE || data === undefined || startTime === null) {
+    return undefined;
+  }
+  return {
+    name: data.eventName ?? message.body,
+    description: data.eventDescription || null,
+    startTime,
+    endTime: isoDate(data.eventEndTime ?? undefined),
+    location: data.eventLocation?.name || null,
+    callLink: data.eventJoinLink || null,
+    isCanceled: data.isEventCanceled === true,
+  };
 }
 
 function toChannelView(channel: WebChannel): ChannelView {

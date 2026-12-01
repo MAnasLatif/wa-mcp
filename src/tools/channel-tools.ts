@@ -7,6 +7,7 @@ import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
 import { ASKS, createAsk } from "./approval-request.js";
+import { picture } from "./group-tools.js";
 import { UNTRUSTED_NOTICE } from "./read-tools.js";
 import { accountId, chatId, contactId, messageId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
@@ -198,23 +199,44 @@ export function registerChannelTools(
       "wa_update_channel",
       {
         title: "Change a WhatsApp channel",
-        description: "Changes the name or the description of a channel that the account manages.",
+        description:
+          "Changes the name, the description, the picture or the allowed reactions of a channel that the account manages. Give a picture as base64.",
         inputSchema: z.strictObject({
           account_id: accountId,
           channel_id: channelId,
           name: z.string().min(1).max(100).optional(),
           description: z.string().max(2048).optional(),
+          image_base64: z
+            .string()
+            .max(22_400_000)
+            .optional()
+            .describe("The new picture, as base64"),
+          mime_type: z.enum(["image/jpeg", "image/png"]).optional(),
+          reactions: z
+            .enum(["none", "basic", "all"])
+            .optional()
+            .describe("Reactions that followers may use: none, the six basic ones, or all"),
         }),
         annotations: CHANGES,
       },
       (input) =>
         runTool("wa_update_channel", logger, async () => {
-          if (input.name === undefined && input.description === undefined) {
-            throw new AccountError("Name at least one change: name or description.");
+          const image = picture(input.image_base64, input.mime_type);
+          if (
+            input.name === undefined &&
+            input.description === undefined &&
+            image === null &&
+            input.reactions === undefined
+          ) {
+            throw new AccountError(
+              "Name at least one change: name, description, image_base64 or reactions.",
+            );
           }
           await manager.port(input.account_id).updateChannel(input.channel_id, {
             ...(input.name === undefined ? {} : { name: input.name }),
             ...(input.description === undefined ? {} : { description: input.description }),
+            ...(image === null ? {} : { picture: image }),
+            ...(input.reactions === undefined ? {} : { reactions: input.reactions }),
           });
           return jsonResult({ status: "changed" });
         }),

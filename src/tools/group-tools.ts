@@ -48,7 +48,11 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   demote: "Remove the admin rights of members",
 };
 
-function picture(base64: string | undefined, mimeType: string | undefined): OutgoingFile | null {
+/** Reads an image given as base64, for the picture of the account, a group or a channel. */
+export function picture(
+  base64: string | undefined,
+  mimeType: string | undefined,
+): OutgoingFile | null {
   if (base64 === undefined) {
     return null;
   }

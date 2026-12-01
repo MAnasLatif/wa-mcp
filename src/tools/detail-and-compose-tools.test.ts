@@ -171,6 +171,82 @@ describe("compose tools", () => {
     expect(port.sent).toEqual([]);
   });
 
+  it("sends an event to an existing chat, once, and refuses an end before the start", async () => {
+    const { id, port } = await harness.connected();
+    port.chats = [chat("1@c.us", { name: "Family" })];
+    const event = {
+      account_id: id,
+      chat_id: "1@c.us",
+      name: "Dinner",
+      start_time: "2026-12-24T18:30:00+05:00",
+      end_time: "2026-12-24T20:00:00+05:00",
+      location: "Home",
+    };
+
+    expect((await harness.call("wa_send_event", event)).data).toMatchObject({
+      status: "sent",
+      chat: { name: "Family" },
+    });
+    expect((await harness.call("wa_send_event", event)).text).toContain("already sent");
+    expect(
+      (await harness.call("wa_send_event", { ...event, end_time: "2026-12-24T18:00:00+05:00" }))
+        .text,
+    ).toContain("after the start_time");
+    expect(
+      (await harness.call("wa_send_event", { ...event, start_time: "next friday" })).isError,
+    ).toBe(true);
+    expect((await harness.call("wa_send_event", { ...event, chat_id: "9@c.us" })).text).toContain(
+      "new recipient",
+    );
+
+    expect(port.sent).toEqual([
+      {
+        chatId: "1@c.us",
+        event: {
+          name: "Dinner",
+          startTime: new Date("2026-12-24T13:30:00Z"),
+          endTime: new Date("2026-12-24T15:00:00Z"),
+          location: "Home",
+        },
+      },
+    ]);
+  });
+
+  it("answers an event, or takes the answer back", async () => {
+    const { id, port } = await harness.connected();
+    const event = "false_1@c.us_1";
+
+    expect(
+      (
+        await harness.call("wa_respond_to_event", {
+          account_id: id,
+          message_id: event,
+          response: "maybe",
+        })
+      ).data,
+    ).toEqual({ status: "answered" });
+    expect(
+      (
+        await harness.call("wa_respond_to_event", {
+          account_id: id,
+          message_id: event,
+          response: "none",
+        })
+      ).data,
+    ).toEqual({ status: "response_removed" });
+    expect(
+      (
+        await harness.call("wa_respond_to_event", {
+          account_id: id,
+          message_id: event,
+          response: "yes",
+        })
+      ).isError,
+    ).toBe(true);
+
+    expect(port.changes).toEqual([`event-response:${event}:maybe`, `event-response:${event}:none`]);
+  });
+
   it("votes, removes a vote, pins, unpins and sets labels", async () => {
     const { id, port } = await harness.connected();
     port.chats = [chat("1@c.us")];

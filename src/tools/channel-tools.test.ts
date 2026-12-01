@@ -97,6 +97,32 @@ describe("channel tools", () => {
     ]);
   });
 
+  it("changes a channel's picture and reactions, and refuses an empty picture", async () => {
+    const { id, port } = await connected();
+
+    await harness.call("wa_update_channel", {
+      account_id: id,
+      channel_id: "555@newsletter",
+      image_base64: Buffer.from("png bytes").toString("base64"),
+      mime_type: "image/png",
+      reactions: "basic",
+    });
+    expect(
+      (
+        await harness.call("wa_update_channel", {
+          account_id: id,
+          channel_id: "555@newsletter",
+          image_base64: "",
+          mime_type: "image/png",
+        })
+      ).isError,
+    ).toBe(true);
+
+    expect(port.changes).toEqual([
+      'update-channel:555@newsletter:{"reactions":"basic","picture":9}',
+    ]);
+  });
+
   it("reads and writes a customer note", async () => {
     const { id } = await connected();
 

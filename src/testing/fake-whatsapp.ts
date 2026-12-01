@@ -3,12 +3,14 @@ import { AccountError, NotFoundError, UnknownResultError } from "../accounts/err
 import type { SessionEvents, WhatsAppSession } from "../accounts/session.js";
 import type {
   ChannelAdminAction,
+  ChannelReactions,
   ChannelView,
   ChatChanges,
   ChatDetails,
   ChatSummary,
   ContactDetails,
   ContactView,
+  EventResponse,
   GroupSettings,
   InviteInfo,
   LabelView,
@@ -214,6 +216,11 @@ export class FakePort implements WhatsAppPort {
     this.changes.push(`vote:${messageId}:${options.join(",")}`);
   }
 
+  async respondToEvent(messageId: string, response: EventResponse): Promise<void> {
+    this.#known(messageId);
+    this.changes.push(`event-response:${messageId}:${response}`);
+  }
+
   async pinMessage(messageId: string, durationSeconds: number | null): Promise<void> {
     this.#known(messageId);
     this.changes.push(`pin:${messageId}:${durationSeconds}`);
@@ -336,9 +343,16 @@ export class FakePort implements WhatsAppPort {
 
   async updateChannel(
     channelId: string,
-    changes: { readonly name?: string; readonly description?: string },
+    changes: {
+      readonly name?: string;
+      readonly description?: string;
+      readonly picture?: OutgoingFile;
+      readonly reactions?: ChannelReactions;
+    },
   ): Promise<void> {
-    this.changes.push(`update-channel:${channelId}:${JSON.stringify(changes)}`);
+    const { picture, ...rest } = changes;
+    const shown = picture === undefined ? rest : { ...rest, picture: picture.data.length };
+    this.changes.push(`update-channel:${channelId}:${JSON.stringify(shown)}`);
   }
 
   async manageChannelAdmin(

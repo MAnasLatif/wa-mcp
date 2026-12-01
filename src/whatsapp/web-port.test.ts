@@ -118,6 +118,7 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     acceptChannelAdminInvite: vi.fn(async () => true),
     transferChannelOwnership: vi.fn(async () => true),
     revokeStatusMessage: vi.fn(async () => undefined),
+    sendResponseToScheduledEvent: vi.fn(async () => true),
     ...overrides,
   };
 }
@@ -792,6 +793,119 @@ describe("WebPort", () => {
     expect(contents[3]).toEqual([contactObject]);
   });
 
+  it("sends an event without a call link, which WhatsApp Web no longer creates", async () => {
+    const sendMessage = vi.fn(async () => webMessage({ fromMe: true }));
+    const port = new WebPort(reader({ sendMessage }));
+    const startTime = new Date("2026-12-24T13:30:00Z");
+
+    await port.send({
+      chatId: "1@c.us",
+      event: {
+        name: "Dinner",
+        startTime,
+        endTime: new Date("2026-12-24T15:00:00Z"),
+        description: "At home",
+        location: "Karachi",
+      },
+    });
+    await port.send({ chatId: "1@c.us", event: { name: "Bare", startTime } });
+
+    const contents = sendMessage.mock.calls.map((call) => (call as unknown[])[1]);
+    expect(contents[0]).toMatchObject({
+      name: "Dinner",
+      startTimeTs: 1_798_119_000,
+      eventSendOptions: {
+        description: "At home",
+        endTimeTs: 1_798_124_400,
+        location: "Karachi",
+        callType: "none",
+        isEventCanceled: false,
+      },
+    });
+    expect(contents[1]).toMatchObject({ eventSendOptions: { callType: "none", endTimeTs: null } });
+  });
+
+  it("reads the details of an event, and leaves out what it does not have", async () => {
+    const port = new WebPort(
+      reader({
+        getChatById: async () =>
+          webChat({
+            fetchMessages: async () => [
+              webMessage({
+                type: "event_creation",
+                body: "Dinner",
+                _data: {
+                  eventName: "Dinner",
+                  eventDescription: "At home",
+                  eventStartTime: 1_798_119_000,
+                  eventEndTime: 1_798_124_400,
+                  eventLocation: { name: "Karachi" },
+                  eventJoinLink: "https://call.whatsapp.com/video/abc",
+                  isEventCanceled: true,
+                },
+              }),
+              webMessage({
+                type: "event_creation",
+                body: "Bare",
+                _data: { eventStartTime: 1_798_119_000, eventDescription: "", eventEndTime: null },
+              }),
+              webMessage({ type: "event_creation", body: "Broken" }),
+            ],
+          }),
+      }),
+    );
+
+    const [full, bare, broken] = await port.readMessages("111@c.us", 3);
+
+    expect(full?.event).toEqual({
+      name: "Dinner",
+      description: "At home",
+      startTime: "2026-12-24T13:30:00.000Z",
+      endTime: "2026-12-24T15:00:00.000Z",
+      location: "Karachi",
+      callLink: "https://call.whatsapp.com/video/abc",
+      isCanceled: true,
+    });
+    expect(bare?.event).toEqual({
+      name: "Bare",
+      description: null,
+      startTime: "2026-12-24T13:30:00.000Z",
+      endTime: null,
+      location: null,
+      callLink: null,
+      isCanceled: false,
+    });
+    expect(broken?.event).toBeUndefined();
+  });
+
+  it("answers only events, and explains a refused answer", async () => {
+    const sendResponseToScheduledEvent = vi.fn(async (_response: number, _id: string) => true);
+    const event = webMessage({ type: "event_creation" });
+    const port = new WebPort(
+      reader({ getMessageById: async () => event, sendResponseToScheduledEvent }),
+    );
+
+    for (const response of ["going", "not_going", "maybe", "none"] as const) {
+      await port.respondToEvent("m", response);
+    }
+
+    expect(sendResponseToScheduledEvent.mock.calls.map((call) => call[0])).toEqual([1, 2, 3, 0]);
+    await expect(
+      new WebPort(reader({ getMessageById: async () => webMessage() })).respondToEvent(
+        "m",
+        "going",
+      ),
+    ).rejects.toThrow("not an event");
+    await expect(
+      new WebPort(
+        reader({
+          getMessageById: async () => event,
+          sendResponseToScheduledEvent: async () => false,
+        }),
+      ).respondToEvent("m", "going"),
+    ).rejects.toThrow("could not answer");
+  });
+
   it("votes only in polls, pins for a time, unpins, and explains a refused pin", async () => {
     const calls: string[] = [];
     const poll = webMessage({
@@ -1133,6 +1247,41 @@ describe("WebPort", () => {
         "Only channel admins",
       );
       expect(calls).toEqual(["subject News"]);
+    });
+
+    it("changes a channel's picture and its reactions with the library's codes", async () => {
+      const calls: string[] = [];
+      const channel = webChat({
+        id: id("555@newsletter"),
+        setProfilePicture: async (media: { mimetype: string; data: string }) => {
+          calls.push(`picture ${media.mimetype} ${media.data}`);
+          return true;
+        },
+        setReactionSetting: async (code: number) => {
+          calls.push(`reactions ${code}`);
+          return true;
+        },
+      } as Partial<WebChat>);
+      const port = new WebPort(reader({ getChatById: async () => channel }));
+
+      await port.updateChannel("555@newsletter", {
+        picture: {
+          data: Buffer.from("png"),
+          mimeType: "image/png",
+          fileName: "picture",
+          sendAs: "auto",
+        },
+        reactions: "basic",
+      });
+      await port.updateChannel("555@newsletter", { reactions: "none" });
+      await port.updateChannel("555@newsletter", { reactions: "all" });
+
+      expect(calls).toEqual([
+        "picture image/png cG5n",
+        "reactions 1",
+        "reactions 0",
+        "reactions 2",
+      ]);
     });
 
     it("runs each admin action with the right library method, and needs a contact", async () => {

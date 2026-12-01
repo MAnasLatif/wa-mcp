@@ -34,7 +34,7 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 63 tools |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 65 tools |
 | Permissions and confirmation | The only place that decides whether an action may run | Confirmation implemented. Permissions for each client planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
@@ -234,6 +234,11 @@ Ordinary sends and changes need a preview and the client's own prompt (decision 
 - Edits are allowed only on the account's own messages; WhatsApp accepts them for 15 minutes.
 - A video sent from the packaged Chromium arrives as a video. WhatsApp Web packs it again before it uploads it, so its bytes change slightly (an MP4 of 30,382 bytes came back with 30,085); a document is sent unchanged.
 
+- An event goes, like a poll, only to an existing chat and once. It has no call link, and it cannot be changed or canceled afterwards (decision D34). Answering an event is an ordinary change.
+- A channel's picture and allowed reactions change through `wa_update_channel`. The library's codes for reactions are 0 for none, 1 for the six basic ones and 2 for all.
+
+Tested with a real account, in its own chat: an event was sent in 0.8 seconds and read back with its name, description, times and place; answering it took 0.66 seconds, and taking the answer back 0.63 seconds. A temporary channel took a new picture in 0.83 seconds and each reaction setting in about 0.67 seconds, and was then deleted through an approval.
+
 Measured with a real account, in its own chat: a video of 30 KB took 1.6 seconds, a message 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
 
 ## Library coverage
@@ -335,7 +340,7 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 | `Client.getContactDeviceCount` | The number of a contact's devices is not useful to a client. |
 | `Client.syncHistory` | `wa_read_messages` |
 | `Client.createCallLink` | Calls are out of scope (SRS section 4). |
-| `Client.sendResponseToScheduledEvent` | Scheduled events are not offered yet (#69). |
+| `Client.sendResponseToScheduledEvent` | `wa_respond_to_event` |
 | `Client.saveOrEditAddressbookContact` | `wa_save_contact` |
 | `Client.deleteAddressbookContact` | `wa_save_contact` |
 | `Client.getContactLidAndPhone` | Used by the server itself, not by a tool. |
@@ -364,7 +369,7 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 | `Message.getPayment` | Orders and payments are not offered; WhatsApp Web shows them only to some business accounts. |
 | `Message.getReactions` | `wa_get_message_details` |
 | `Message.edit` | `wa_edit_message` |
-| `Message.editScheduledEvent` | Scheduled events are not offered yet (#69). |
+| `Message.editScheduledEvent` | WhatsApp Web no longer has the module that whatsapp-web.js 1.34.8 uses to edit events (#79). |
 | `Message.getPollVotes` | `wa_get_message_details` |
 | `Message.vote` | `wa_vote_poll` |
 | `Chat.sendMessage` | `wa_send_message` |
@@ -409,8 +414,8 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 | `Channel.getSubscribers` | The followers of a channel are personal data that only its admins see; not offered. |
 | `Channel.setSubject` | `wa_update_channel` |
 | `Channel.setDescription` | `wa_update_channel` |
-| `Channel.setProfilePicture` | Not offered yet (#69). |
-| `Channel.setReactionSetting` | Not offered yet (#69). |
+| `Channel.setProfilePicture` | `wa_update_channel` |
+| `Channel.setReactionSetting` | `wa_update_channel` |
 | `Channel.mute` | `wa_update_chat` |
 | `Channel.unmute` | `wa_update_chat` |
 | `Channel.sendMessage` | `wa_post_to_channel` |
