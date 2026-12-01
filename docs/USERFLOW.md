@@ -11,11 +11,13 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 3. The server starts, or lists every problem by variable name and ends with exit code 1.
 4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 
-## Connect a client (token implemented, OAuth and permissions planned)
+## Connect a client (implemented, not yet tested with ChatGPT, Codex and Claude Code)
 
 1. The owner adds the address of the server to an MCP client.
-2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
-3. The owner chooses what this client may do with each account.
+2. The client registers itself and opens the consent page in the owner's browser. A client that cannot use OAuth sends the static token instead, and steps 3 and 4 do not apply.
+3. The owner checks the client's name and address, chooses its accounts, what it may do and the account it reads by default, and allows it with the owner password, or denies it.
+4. The client gets its own tokens, sees only the tools it may use, and renews its tokens by itself.
+5. The owner asks a managing client to list or disconnect clients. A disconnected client must ask again.
 
 ## Connect a WhatsApp account (implemented)
 

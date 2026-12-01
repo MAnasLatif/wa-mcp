@@ -39,7 +39,10 @@ describe("createHttpServer", () => {
   }
 
   function handlerThat(respond: () => Promise<Response>): McpHttpHandler {
-    return { ...createMcpRequestHandler([], createLogger({ write: () => true })), fetch: respond };
+    return {
+      ...createMcpRequestHandler([], () => undefined, createLogger({ write: () => true })),
+      fetch: respond,
+    };
   }
 
   afterEach(async () => {

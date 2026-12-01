@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createAuthorizationCheck } from "./access.js";
+import { STATIC_CLIENT_ID } from "../oauth/client-access.js";
+import { createAuthenticator } from "./access.js";
 
 const TOKEN = "correct-token-".padEnd(64, "x");
 
-describe("createAuthorizationCheck", () => {
-  const isAuthorized = createAuthorizationCheck(TOKEN);
+describe("createAuthenticator", () => {
+  const authenticate = createAuthenticator(TOKEN);
+  const isAuthorized = (header: string | undefined) => authenticate(header) !== undefined;
 
   it.each([`Bearer ${TOKEN}`, `bearer ${TOKEN}`])("accepts the token", (header) => {
     expect(isAuthorized(header)).toBe(true);
@@ -13,8 +15,8 @@ describe("createAuthorizationCheck", () => {
   it("accepts a token with every character that a bearer token may have", () => {
     const token = "Zm9v.YmFy_~+/-".padEnd(48, "x").concat("==");
 
-    expect(createAuthorizationCheck(token)(`Bearer ${token}`)).toBe(true);
-    expect(createAuthorizationCheck(token)(`Bearer ${token.slice(0, -2)}`)).toBe(false);
+    expect(createAuthenticator(token)(`Bearer ${token}`)?.clientId).toBe(STATIC_CLIENT_ID);
+    expect(createAuthenticator(token)(`Bearer ${token.slice(0, -2)}`)).toBeUndefined();
   });
 
   it.each([
@@ -33,5 +35,13 @@ describe("createAuthorizationCheck", () => {
     `Bearer ${"a".repeat(10_000)}`,
   ])("rejects %j", (header) => {
     expect(isAuthorized(header)).toBe(false);
+  });
+
+  it("names the client of an OAuth token, and the owner's token never belongs to one", () => {
+    const both = createAuthenticator(TOKEN, (token) => (token === "good" ? "client_1" : undefined));
+
+    expect(both("Bearer good")?.clientId).toBe("client_1");
+    expect(both("Bearer bad")).toBeUndefined();
+    expect(both(`Bearer ${TOKEN}`)?.clientId).toBe(STATIC_CLIENT_ID);
   });
 });

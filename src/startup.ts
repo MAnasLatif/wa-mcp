@@ -8,6 +8,9 @@ import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { MediaLinks } from "./media/media-links.js";
 import { createMediaHandler } from "./media/media-route.js";
+import { STATIC_CLIENT_ID } from "./oauth/client-access.js";
+import { createOAuthHandler } from "./oauth/oauth-route.js";
+import { OAuthStore } from "./oauth/oauth-store.js";
 import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
@@ -18,6 +21,7 @@ import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
 import { registerApprovalTools } from "./tools/approval-tools.js";
 import { registerChannelTools } from "./tools/channel-tools.js";
+import { registerClientTools } from "./tools/client-tools.js";
 import { registerComposeTools } from "./tools/compose-tools.js";
 import { registerDetailTools } from "./tools/detail-tools.js";
 import { registerGroupTools } from "./tools/group-tools.js";
@@ -101,9 +105,12 @@ export async function start(
     },
     options.lockTimings,
   );
+  const oauth = new OAuthStore(dataDirectory, () => logger.error("oauth.save_failed"));
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger, {
-    deleteProfile: (accountId) =>
-      rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true }),
+    deleteProfile: async (accountId) => {
+      await rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true });
+      oauth.forgetAccount(accountId);
+    },
   });
   const mediaLinks = new MediaLinks();
   const signInLinks = new SignInLinks();
@@ -116,6 +123,7 @@ export async function start(
   const handler = createMcpRequestHandler(
     [
       registerAccountTools(accounts, signInLinks, configuration.publicUrl, logger),
+      registerClientTools(accounts, oauth, logger),
       registerReadTools(accounts, logger),
       registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
       registerDetailTools(accounts, logger),
@@ -125,6 +133,7 @@ export async function start(
       registerGroupTools(accounts, approvals, configuration.publicUrl, logger),
       registerChannelTools(accounts, approvals, journal, configuration.publicUrl, logger),
     ],
+    (clientId) => (clientId === STATIC_CLIENT_ID ? oauth.staticAccess() : oauth.accessOf(clientId)),
     logger,
   );
   const server = createHttpServer({
@@ -136,9 +145,28 @@ export async function start(
     media: createMediaHandler(mediaLinks, accounts, logger),
     approvals: createApprovalHandler(approvals),
     signIn: createSignInHandler(signInLinks, accounts),
+    ...(configuration.ownerPassword === undefined
+      ? {}
+      : {
+          clientOfAccessToken: (token: string) => oauth.clientOfAccessToken(token),
+          oauth: createOAuthHandler({
+            store: oauth,
+            accounts,
+            publicUrl: configuration.publicUrl,
+            // Anyone can reach the consent page, so wrong passwords there are counted apart and
+            // cannot lock the owner out of approvals.
+            password: new OwnerPassword(configuration.ownerPassword),
+            logger,
+          }),
+        }),
   });
 
   try {
+    // Before the first request, so that a client's tokens are known when it calls.
+    const loaded = await oauth.load();
+    if (loaded.kind === "damaged") {
+      logger.error("oauth.file_damaged", { movedTo: loaded.movedTo });
+    }
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? configuration.port, options.host, () => {
@@ -167,6 +195,7 @@ export async function start(
     server.closeIdleConnections();
     await closed;
     await accounts.stop();
+    await oauth.settle();
     await lock.release();
     clearTimeout(forced);
     logger.info("server.stopped");

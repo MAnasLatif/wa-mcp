@@ -105,6 +105,9 @@ describe("account tools", () => {
       ["wa_get_sign_in_code", true, false],
       ["wa_request_pairing_code", false, false],
       ["wa_disconnect_account", false, false],
+      ["wa_set_default_account", false, false],
+      ["wa_list_clients", true, false],
+      ["wa_revoke_client", false, true],
       ["wa_list_chats", true, false],
       ["wa_get_chat", true, false],
       ["wa_read_messages", true, false],
@@ -167,15 +170,24 @@ describe("account tools", () => {
     ]);
   });
 
-  it("names the account explicitly in every tool that acts on one", async () => {
+  it("names the account in every send and change, and lets only reading leave it out", async () => {
     const { tools } = await client.listTools();
 
-    const acting = tools.filter(
-      ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
-    );
+    const withoutAccount = [
+      "wa_list_accounts",
+      "wa_add_account",
+      "wa_get_approval",
+      "wa_set_default_account",
+      "wa_list_clients",
+      "wa_revoke_client",
+    ];
+    const acting = tools.filter(({ name }) => !withoutAccount.includes(name));
     expect(acting).toHaveLength(63);
-    for (const { inputSchema } of acting) {
-      expect(inputSchema.required).toContain("account_id");
+    for (const { name, inputSchema, annotations } of acting) {
+      expect(inputSchema.properties).toHaveProperty("account_id");
+      // Only reading may fall back to the client's default account. A sign-in code is not reading.
+      const mayOmit = annotations?.readOnlyHint === true && name !== "wa_get_sign_in_code";
+      expect([name, (inputSchema.required ?? []).includes("account_id")]).toEqual([name, !mayOmit]);
     }
   });
 
@@ -184,6 +196,7 @@ describe("account tools", () => {
 
     expect((await call("wa_list_accounts")).data).toEqual({
       accounts: [{ id, name: "Personal", status: "disconnected" }],
+      default_account_id: null,
     });
     expect((await call("wa_connect_account", { account_id: id })).data?.["status"]).toBe(
       "starting",

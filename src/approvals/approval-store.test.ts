@@ -18,7 +18,7 @@ const SUMMARY = {
 };
 
 function store(now?: () => number) {
-  return new ApprovalStore(new OwnerPassword(PASSWORD), now);
+  return new ApprovalStore(new OwnerPassword(PASSWORD, now), now);
 }
 
 describe("OwnerPassword", () => {
