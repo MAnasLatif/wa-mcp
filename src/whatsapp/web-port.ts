@@ -283,7 +283,8 @@ export interface WebReader {
 
 export interface WebChannel {
   readonly id: WebId;
-  readonly name: string;
+  /** Missing for a channel that WhatsApp Web no longer describes, such as a deleted one. */
+  readonly name?: string;
   readonly description?: string;
   readonly isMuted?: boolean;
   setSubject?(subject: string): Promise<boolean>;
@@ -1339,7 +1340,7 @@ function toEventView(message: WebMessage): EventView | undefined {
 function toChannelView(channel: WebChannel): ChannelView {
   return {
     id: channel.id._serialized,
-    name: channel.name,
+    name: channel.name ?? "",
     description: channel.description ?? "",
     muted: channel.isMuted === true,
   };

@@ -1198,6 +1198,11 @@ describe("WebPort", () => {
       expect(await port.listChannels("Found")).toEqual([
         { id: "556@newsletter", name: "Found", description: "D", muted: false },
       ]);
+      expect(
+        await new WebPort(
+          reader({ getChannels: async () => [{ id: id("557@newsletter") }] }),
+        ).listChannels(),
+      ).toEqual([{ id: "557@newsletter", name: "", description: "", muted: false }]);
       expect((await port.getChannelByInvite("Code")).id).toBe("555@newsletter");
       await expect(
         new WebPort(
