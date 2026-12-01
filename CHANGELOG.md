@@ -21,6 +21,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Approval outside the conversation for deletes, new recipients and several recipients, with `OWNER_PASSWORD`
 - Renaming and removing accounts, and connecting again by itself after a lost connection
 - Message details, profile pictures, pins, status updates, labels, blocked contacts and common groups; polls, locations, contact cards and votes
+- Groups, invites, members, blocking, saved contacts and the own profile, with approval for the actions that affect other people
 
 ### Removed
 

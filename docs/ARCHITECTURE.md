@@ -170,6 +170,8 @@ Tested with a real WhatsApp Business account, in its own chat:
 - `Client.getPinnedMessages` fails with current WhatsApp Web, so pins are read through the chat.
 - Pinning and unpinning failed inside WhatsApp Web in the account's own chat. The tool says so; pinning in other chats is not verified.
 
+Groups and contacts follow D27: changing a group's settings, its picture or invite, joining, adding members, answering join requests, unblocking, saving a contact and the own profile are ordinary. Removing members, admin changes, leaving, blocking, creating a group with members and deleting a saved contact wait for the owner's approval. A tool that does both, such as `wa_manage_group_members`, is marked as destructive. With the real account, which is an admin of none of its six groups, every invite request got a clear refusal, and an invalid invite code was reported as such. Changes to groups, contacts and the profile were tested only with fakes, because they would reach other people.
+
 ## Approval outside the conversation
 
 Deleting, a new recipient and several recipients need the owner's approval outside the conversation (section 8 and D27). The tool only stores the action and returns a link; the owner decides on a page that no client can use alone (decision D30).
