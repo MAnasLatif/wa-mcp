@@ -11,6 +11,8 @@ import { createMediaHandler } from "./media/media-route.js";
 import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
+import { SignInLinks } from "./sign-in/sign-in-links.js";
+import { createSignInHandler } from "./sign-in/sign-in-route.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
 import { acquireVolumeLock, type LockTimings } from "./storage/volume-lock.js";
 import { registerAccountTools } from "./tools/account-tools.js";
@@ -104,6 +106,7 @@ export async function start(
       rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true }),
   });
   const mediaLinks = new MediaLinks();
+  const signInLinks = new SignInLinks();
   const journal = new SendJournal();
   const approvals = new ApprovalStore(
     configuration.ownerPassword === undefined
@@ -112,7 +115,7 @@ export async function start(
   );
   const handler = createMcpRequestHandler(
     [
-      registerAccountTools(accounts, logger),
+      registerAccountTools(accounts, signInLinks, configuration.publicUrl, logger),
       registerReadTools(accounts, logger),
       registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
       registerDetailTools(accounts, logger),
@@ -132,6 +135,7 @@ export async function start(
     logger,
     media: createMediaHandler(mediaLinks, accounts, logger),
     approvals: createApprovalHandler(approvals),
+    signIn: createSignInHandler(signInLinks, accounts),
   });
 
   try {

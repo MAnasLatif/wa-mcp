@@ -3,7 +3,7 @@
 An open-source, self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server that lets you manage several WhatsApp accounts from ChatGPT, Codex, Claude Code or any other MCP client.
 
 > [!IMPORTANT]
-> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth and with a pairing code are not available yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.1.** Reading, sending, files, groups, channels, statuses and approvals work, and were tested with a real account. Sign-in with OAuth is not available yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 ## Purpose
 
@@ -207,7 +207,7 @@ bearer_token_env_var = "WA_MCP_TOKEN"
 
 ### 10. Connect WhatsApp
 
-Ask your client: *"Add a WhatsApp account named Work and connect it."* It shows a QR code. On the phone, open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan it. A code is valid for about 20 seconds; if it expired, ask for a new one. Then ask, for example, *"List my WhatsApp chats."*
+Ask your client: *"Add a WhatsApp account named Work and connect it."* It shows a QR code, and a link to a sign-in page on your server that shows the code too and updates itself. On the phone, open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan it. A code is valid for about 20 seconds; the page always shows the current one. If the phone is your only screen, ask for a pairing code instead, for example *"Give me a pairing code for +92 300 1234567"*, and type it under **Link a device → Link with phone number instead**. Then ask, for example, *"List my WhatsApp chats."*
 
 Add more accounts the same way. Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
 
@@ -277,7 +277,8 @@ This deletes every account and certificate on the server. Also remove the server
 | `wa_list_accounts` | Lists the accounts and their status |
 | `wa_add_account` | Adds an account |
 | `wa_connect_account` | Connects an account |
-| `wa_get_sign_in_code` | Returns the QR code as an image |
+| `wa_get_sign_in_code` | Returns the QR code as an image, with a link to a sign-in page that shows it |
+| `wa_request_pairing_code` | Returns a code to type on the phone instead of scanning |
 | `wa_rename_account` | Renames an account |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
 | `wa_list_chats` | Lists chats, pinned first, with filters and pages |

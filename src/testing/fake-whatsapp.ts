@@ -426,6 +426,8 @@ export function fakeSession(port: WhatsAppPort = new FakePort()): WhatsAppSessio
     start: async () => undefined,
     stop: async () => undefined,
     logout: async () => undefined,
+    // A pairing code in WhatsApp's format: eight letters and digits.
+    requestPairingCode: async () => "ABCD1234",
     port,
   };
 }

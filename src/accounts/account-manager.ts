@@ -36,7 +36,13 @@ export interface AccountManagerOptions {
 export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
 
 export type SignInState =
-  | { readonly kind: "code"; readonly code: string; readonly ageMs: number }
+  | {
+      readonly kind: "code";
+      readonly code: string;
+      readonly ageMs: number;
+      /** The pairing code, if the owner asked for one instead of the QR code. */
+      readonly pairingCode?: string;
+    }
   | { readonly kind: "connected" }
   | { readonly kind: "pending" }
   | { readonly kind: "disconnected"; readonly problem?: AccountProblem };
@@ -55,6 +61,8 @@ interface Account {
   qrCodeAt: number;
   /** How many codes the current session has received. */
   qrCodeCount: number;
+  /** The latest pairing code, kept only while the account waits for sign-in. */
+  pairingCode: string | undefined;
   session: WhatsAppSession | undefined;
   /** Automatic tries to connect again since the last successful connection. */
   retries: number;
@@ -206,6 +214,27 @@ export class AccountManager {
     return account.session.port;
   }
 
+  /**
+   * Asks for a pairing code for the account's own phone number, while it waits for sign-in.
+   * The phone number has its country code and only digits.
+   */
+  async requestPairingCode(id: string, phoneNumber: string): Promise<string> {
+    const account = this.#get(id);
+    const { session } = account;
+    if (account.status !== "waiting_for_sign_in" || session === undefined) {
+      throw new AccountError(
+        account.status === "connected"
+          ? "The account is connected. No code is needed."
+          : "A pairing code is available only while the account waits for sign-in. Connect it, call wa_get_sign_in_code until it shows a QR code, then ask again.",
+      );
+    }
+    const code = await session.requestPairingCode(phoneNumber);
+    if (account.session === session) {
+      this.#receivePairingCode(account, code);
+    }
+    return code;
+  }
+
   /** Waits for something that the owner can act on, but never longer than the given time. */
   async waitForSignIn(id: string, timeoutMs: number, signal?: AbortSignal): Promise<SignInState> {
     const account = this.#get(id);
@@ -314,6 +343,7 @@ export class AccountManager {
 
     const session: WhatsAppSession = this.#createSession(account.id, {
       onQrCode: (code) => ifCurrent(() => this.#receiveCode(account, code)),
+      onPairingCode: (code) => ifCurrent(() => this.#receivePairingCode(account, code)),
       onSigningIn: () => ifCurrent(() => this.#update(account, "signing_in")),
       onReady: () =>
         ifCurrent(() => {
@@ -386,10 +416,23 @@ export class AccountManager {
     this.#update(account, "waiting_for_sign_in", code);
   }
 
+  #receivePairingCode(account: Account, code: string): void {
+    if (account.status !== "waiting_for_sign_in") {
+      return;
+    }
+    account.pairingCode = code;
+    for (const notify of [...account.watchers]) {
+      notify();
+    }
+  }
+
   #update(account: Account, status: AccountStatus, qrCode?: string): void {
     const isChange = account.status !== status;
     account.status = status;
     account.qrCode = qrCode;
+    if (status !== "waiting_for_sign_in") {
+      account.pairingCode = undefined;
+    }
     if (isChange) {
       this.#logger.info("account.status", {
         accountId: account.id,
@@ -413,6 +456,7 @@ function newAccount(id: string, name: string, connect: boolean): Account {
     qrCode: undefined,
     qrCodeAt: 0,
     qrCodeCount: 0,
+    pairingCode: undefined,
     session: undefined,
     retries: 0,
     retryTimer: undefined,
@@ -445,7 +489,12 @@ function signInState(account: Account): SignInState {
     case "waiting_for_sign_in":
       return account.qrCode === undefined
         ? { kind: "pending" }
-        : { kind: "code", code: account.qrCode, ageMs: Date.now() - account.qrCodeAt };
+        : {
+            kind: "code",
+            code: account.qrCode,
+            ageMs: Date.now() - account.qrCodeAt,
+            ...(account.pairingCode === undefined ? {} : { pairingCode: account.pairingCode }),
+          };
     default:
       return { kind: "pending" };
   }

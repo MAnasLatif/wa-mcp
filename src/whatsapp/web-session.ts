@@ -2,6 +2,7 @@ import type { EventEmitter } from "node:events";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import whatsapp from "whatsapp-web.js";
+import { AccountError } from "../accounts/errors.js";
 import type {
   CloseReason,
   SessionEvents,
@@ -36,6 +37,7 @@ export interface WebClient extends Pick<EventEmitter, "on">, WebReader {
   destroy(): Promise<void>;
   /** Signs out of WhatsApp, closes the browser and deletes the profile. */
   logout(): Promise<void>;
+  requestPairingCode(phoneNumber: string, showNotification?: boolean): Promise<string>;
   readonly pupBrowser?: WebBrowser | undefined;
   readonly pupPage?: (WebPage & WebTab) | null | undefined;
 }
@@ -54,6 +56,9 @@ export interface WebSessionTimeouts {
   readonly openMs: number;
   readonly closeMs: number;
 }
+
+/** Asking for a pairing code needs WhatsApp's server. */
+const PAIRING_TIMEOUT_MS = 30_000;
 
 /** Signing out needs WhatsApp's server, so it gets longer than closing. */
 const LOGOUT_TIMEOUT_MS = 15_000;
@@ -91,6 +96,7 @@ export class WebSession implements WhatsAppSession {
     this.#events = events;
     this.port = new WebPort(client);
     client.on("qr", events.onQrCode);
+    client.on("code", events.onPairingCode);
     client.on("authenticated", events.onSigningIn);
     client.on("ready", events.onReady);
     client.on("auth_failure", () => events.onClosed("signed_out"));
@@ -107,6 +113,18 @@ export class WebSession implements WhatsAppSession {
     };
     this.#client.pupBrowser?.once("disconnected", lost);
     this.#client.pupPage?.once("error", lost);
+  }
+
+  async requestPairingCode(phoneNumber: string): Promise<string> {
+    // The phone also shows a notification that leads to the place where the code is typed.
+    const code = await withinTime(
+      this.#client.requestPairingCode(phoneNumber, true),
+      PAIRING_TIMEOUT_MS,
+    );
+    if (code === undefined) {
+      throw new AccountError("WhatsApp did not send a pairing code in time. Ask for one again.");
+    }
+    return code;
   }
 
   /**
@@ -139,6 +157,19 @@ export class WebSession implements WhatsAppSession {
     if (!closed) {
       this.#client.pupBrowser?.process()?.kill("SIGKILL");
     }
+  }
+}
+
+/** The result of the work, or undefined when it did not finish in time. */
+async function withinTime<T>(work: Promise<T>, timeoutMs: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), timeoutMs);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

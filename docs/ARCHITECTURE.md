@@ -15,7 +15,7 @@ flowchart LR
         access["Access: OAuth and tokens"] --> tools["MCP tools"]
         tools --> policy["Permissions and confirmation"]
         policy --> accounts["Account manager"]
-        pages["Temporary pages: QR and approval"] --> policy
+        pages["Temporary pages: sign-in and approval"] --> policy
         pages --> accounts
         accounts --> storage["Session storage"]
     end
@@ -40,7 +40,7 @@ flowchart LR
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Implemented |
-| Temporary pages | QR codes, pairing codes and approvals | Approval page implemented |
+| Temporary pages | QR codes, pairing codes and approvals | Implemented |
 
 Dependencies point one way: tools, then policy, then accounts, then storage. Tools never reach WhatsApp directly, so no tool can skip permissions or confirmation.
 
@@ -64,7 +64,7 @@ Logs are lines of JSON. They hold identifiers, states and counts, and never toke
 - Events of an earlier session are ignored.
 - An account that fails is closed and reports why. Other accounts are not affected.
 - whatsapp-web.js runs its event handlers detached. A rejection that nobody handles is logged and does not end the process, because it would disconnect every account.
-- A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
+- A QR code is returned only as an image or on the sign-in page, never as text, and stops being offered after ten codes without a sign-in.
 
 Profiles stay in the volume at `/data`, which must be protected like a password.
 
@@ -161,7 +161,8 @@ The attacker sends a message or a file to a connected account.
 | Guessing a media or approval link | Tokens of 32 random bytes, valid for 15 or 10 minutes, never logged | `media-links.test.ts`, `approval-store.test.ts` |
 | A media link that reaches someone else | **Accepted:** anyone with the link can download the file for 15 minutes. The link goes only to the client that asked | `media-links.test.ts` (expiry) |
 | A form posted from another site | Approval posts must come from the public origin, with at most 4 KB, and the page cannot be framed | `approval-tools.test.ts` |
-| A sign-in page for the QR code | **Open:** QR codes are only returned to the client, until the temporary page with an unguessable link exists (#12) | `account-tools.test.ts` |
+| Guessing or reusing a sign-in link, which shows the code that links a phone to the account | Tokens of 32 random bytes, valid for 10 minutes, never logged, and useless once the account is signed in or removed. The page runs no script, loads nothing from elsewhere and cannot be framed | `sign-in-links.test.ts`, `sign-in-route.test.ts`, `sign-in-page.test.ts` |
+| A client asks for a pairing code for someone else's number | The code links that number to this server only if its owner types it on their phone, and WhatsApp says on the phone what it does. **Accepted:** the same as showing someone a QR code | `sign-in-route.test.ts` |
 
 ### Server to host
 
@@ -265,8 +266,8 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 |---|---|
 | `Client.inject` | Used by the server itself, not by a tool. |
 | `Client.initialize` | `wa_connect_account` |
-| `Client.requestPairingCode` | Pairing codes come with the sign-in page (#12). |
-| `Client.cancelPairingCode` | Pairing codes come with the sign-in page (#12). |
+| `Client.requestPairingCode` | `wa_request_pairing_code` |
+| `Client.cancelPairingCode` | Not offered: connecting the account again gives a QR code again. |
 | `Client.attachEventListeners` | Used by the server itself, not by a tool. |
 | `Client.initWebVersionCache` | Used by the server itself, not by a tool. |
 | `Client.destroy` | `wa_disconnect_account` |
@@ -439,6 +440,16 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 | `Broadcast.getChat` | `wa_list_status_updates` |
 | `Broadcast.getContact` | `wa_get_contact` |
 | `ClientInfo.getBatteryStatus` | Not available with multi-device WhatsApp. |
+
+## Sign-in page and pairing code
+
+Some clients show no images, and a phone cannot scan its own screen (SRS section 6).
+
+- `wa_get_sign_in_code` returns the QR code as an image and a link, `PUBLIC_URL/sign-in/<token>`. The token is 32 random bytes and is never logged. An account has one link at a time, so asking again gives the same page. It works for 10 minutes, and stops once the account is signed in or removed. At most 100 links are kept.
+- The page shows the current QR code as inline SVG on a white ground, which phones read in either theme, or the pairing code once there is one, and then the result. It loads itself again every 10 seconds with a `refresh` meta tag, so it needs no script. It uses the headers of the approval page: `default-src 'none'`, no framing, no caching and no referrer. It follows the system theme, uses relative sizes, and gives the QR code a text alternative.
+- `wa_request_pairing_code` asks WhatsApp for an 8-character code for the account's own number, while the account waits for sign-in. WhatsApp shows a notification on that phone and replaces the code about every three minutes; the server keeps the latest one for the page and for `wa_get_sign_in_code`. A request waits at most 30 seconds.
+
+Tested with a real number: the page opened through the public address with its QR code and headers, a pairing code came in 0.9 seconds, the page and `wa_get_sign_in_code` then showed it, and the link answered 404 after the test account was removed.
 
 ## Approval outside the conversation
 

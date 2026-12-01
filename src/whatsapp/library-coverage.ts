@@ -5,8 +5,8 @@
 export const LIBRARY_COVERAGE: Readonly<Record<string, string>> = {
   "Client.inject": "Used by the server itself, not by a tool.",
   "Client.initialize": "wa_connect_account",
-  "Client.requestPairingCode": "Pairing codes come with the sign-in page (#12).",
-  "Client.cancelPairingCode": "Pairing codes come with the sign-in page (#12).",
+  "Client.requestPairingCode": "wa_request_pairing_code",
+  "Client.cancelPairingCode": "Not offered: connecting the account again gives a QR code again.",
   "Client.attachEventListeners": "Used by the server itself, not by a tool.",
   "Client.initWebVersionCache": "Used by the server itself, not by a tool.",
   "Client.destroy": "wa_disconnect_account",

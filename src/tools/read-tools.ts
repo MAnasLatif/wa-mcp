@@ -3,7 +3,7 @@ import type { AccountManager } from "../accounts/account-manager.js";
 import type { ChatSummary, ContactView, MessageView } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
-import { accountId, chatId, contactId } from "./schemas.js";
+import { accountId, chatId, contactId, phoneNumber } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** Every result with text from WhatsApp carries this, because senders can write anything. */
@@ -260,16 +260,13 @@ export function registerReadTools(manager: AccountManager, logger: Logger): Tool
           "Says whether a phone number uses WhatsApp, and returns its contact ID. Give the number with its country code.",
         inputSchema: z.strictObject({
           account_id: accountId,
-          phone_number: z
-            .string()
-            .regex(/^\+?[0-9][0-9 ()-]{5,23}$/, "Use digits, with the country code")
-            .describe("Phone number with country code, for example +92 300 1234567"),
+          phone_number: phoneNumber,
         }),
         annotations: READ_ANNOTATIONS,
       },
       (input) =>
         runTool("wa_find_number", logger, async () => {
-          const digits = input.phone_number.replace(/\D/g, "");
+          const digits = input.phone_number;
           const id = await manager.port(input.account_id).findNumber(digits);
           return jsonResult({ phone_number: digits, on_whatsapp: id !== null, contact_id: id });
         }),

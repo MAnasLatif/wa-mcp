@@ -103,6 +103,7 @@ describe("account tools", () => {
       ["wa_rename_account", false, false],
       ["wa_connect_account", false, false],
       ["wa_get_sign_in_code", true, false],
+      ["wa_request_pairing_code", false, false],
       ["wa_disconnect_account", false, false],
       ["wa_list_chats", true, false],
       ["wa_get_chat", true, false],
@@ -172,7 +173,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(62);
+    expect(acting).toHaveLength(63);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

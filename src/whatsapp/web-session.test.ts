@@ -30,6 +30,9 @@ class FakeClient extends EventEmitter {
   });
   readonly destroy = vi.fn(async () => undefined);
   readonly logout = vi.fn(async () => undefined);
+  readonly requestPairingCode = vi.fn(
+    async (_phoneNumber: string, _showNotification?: boolean): Promise<string> => "ABCD1234",
+  );
   // Reading is tested with the port itself.
   readonly getChats = vi.fn(async () => []);
   readonly getChatById = vi.fn();
@@ -70,11 +73,41 @@ class FakeClient extends EventEmitter {
 }
 
 function create(client = new FakeClient()) {
-  const events = { onQrCode: vi.fn(), onSigningIn: vi.fn(), onReady: vi.fn(), onClosed: vi.fn() };
+  const events = {
+    onQrCode: vi.fn(),
+    onPairingCode: vi.fn(),
+    onSigningIn: vi.fn(),
+    onReady: vi.fn(),
+    onClosed: vi.fn(),
+  };
   return { client, events, session: new WebSession(client, events, { openMs: 50, closeMs: 50 }) };
 }
 
 const never = () => new Promise<never>(() => undefined);
+
+describe("pairing code", () => {
+  it("asks WhatsApp for a code with a notification on the phone", async () => {
+    const { client, session } = create();
+
+    expect(await session.requestPairingCode("923001234567")).toBe("ABCD1234");
+    expect(client.requestPairingCode).toHaveBeenCalledWith("923001234567", true);
+  });
+
+  it("gives up when WhatsApp sends no code in time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, session } = create();
+      client.requestPairingCode.mockImplementation(never);
+
+      const asked = session.requestPairingCode("923001234567");
+      const checked = expect(asked).rejects.toThrow("did not send a pairing code");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await checked;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("toCloseReason", () => {
   it.each([
@@ -111,6 +144,8 @@ describe("WebSession", () => {
     client.emit("auth_failure", "private detail");
 
     expect(events.onQrCode).toHaveBeenCalledWith("code");
+    client.emit("code", "WXYZ5678");
+    expect(events.onPairingCode).toHaveBeenCalledWith("WXYZ5678");
     expect(events.onSigningIn).toHaveBeenCalledOnce();
     expect(events.onReady).toHaveBeenCalledOnce();
     expect(events.onClosed.mock.calls).toEqual([["conflict"], ["signed_out"]]);
@@ -238,7 +273,13 @@ describe("WebSession", () => {
 
 describe("createWebSessionFactory", () => {
   it("fails to start without a browser, and can still be stopped", async () => {
-    const events = { onQrCode: vi.fn(), onSigningIn: vi.fn(), onReady: vi.fn(), onClosed: vi.fn() };
+    const events = {
+      onQrCode: vi.fn(),
+      onPairingCode: vi.fn(),
+      onSigningIn: vi.fn(),
+      onReady: vi.fn(),
+      onClosed: vi.fn(),
+    };
     const session = createWebSessionFactory({
       path: "/nonexistent/chrome",
       dataDirectory: `${tmpdir()}/wa-mcp-test-${process.pid}`,

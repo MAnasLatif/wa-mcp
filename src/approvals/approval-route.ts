@@ -1,11 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  approvalForm,
-  approvalResult,
-  notFoundPage,
-  PAGE_HEADERS,
-  unavailablePage,
-} from "./approval-page.js";
+import { PAGE_HEADERS } from "../server/html-page.js";
+import { approvalForm, approvalResult, notFoundPage, unavailablePage } from "./approval-page.js";
 import type { ApprovalStore } from "./approval-store.js";
 
 /** A form holds a password and a decision, so a larger body is refused unread. */

@@ -17,7 +17,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 2. The client signs in with OAuth, or with a static token if it cannot use OAuth.
 3. The owner chooses what this client may do with each account.
 
-## Connect a WhatsApp account (QR code and keeping the session implemented, page and pairing code planned)
+## Connect a WhatsApp account (implemented)
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +39,7 @@ sequenceDiagram
     Server-->>Client: Connected
 ```
 
-If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
+The link opens a page that shows the current QR code and updates itself until the account is signed in; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
 ## Read (chats, messages, contacts and files implemented, permissions planned)
 
@@ -68,7 +68,7 @@ flowchart TD
 
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
-## Session expires (reconnecting implemented, pairing code planned)
+## Session expires (implemented)
 
 1. The server notices that an account is disconnected. After a lost connection or a failed start it tries again by itself, up to five times, and `wa_list_accounts` shows when.
 2. If WhatsApp has revoked the session, or WhatsApp Web was opened elsewhere, it does not try again, and the next call for that account says what to do.
