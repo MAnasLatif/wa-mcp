@@ -163,10 +163,11 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 ### 7. Start
 
 ```bash
+docker compose pull
 docker compose up --detach
 ```
 
-Compose downloads the server and [Caddy](https://caddyserver.com), and starts both. Caddy answers on ports 80 and 443 at the host of `PUBLIC_URL`, and gets and renews the certificate by itself. Both start again after a reboot.
+Compose downloads the server and [Caddy](https://caddyserver.com), and starts both. Without `pull`, it starts an older `latest` that the machine already has. Caddy answers on ports 80 and 443 at the host of `PUBLIC_URL`, and gets and renews the certificate by itself. Both start again after a reboot.
 
 ### 8. Check
 

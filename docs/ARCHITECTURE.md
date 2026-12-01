@@ -524,7 +524,7 @@ sequenceDiagram
 - An approved send uses the same journal as ordinary sends, so an unknown result is reported and never repeated. Messages to several chats are sent one after another, and each gets its own result.
 - A failed action shows only messages that were written for the caller.
 
-Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. WhatsApp Web listed the message for a few more seconds before it disappeared.
+Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. With the published 0.2.0 and a throwaway password, pressing Approve in Chromium removed a test account. WhatsApp Web listed the message for a few more seconds before it disappeared.
 
 ## Environments
 

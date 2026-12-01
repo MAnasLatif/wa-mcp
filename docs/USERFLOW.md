@@ -7,7 +7,7 @@ Every journey is implemented. What was tried with which client is in the README 
 ## Start the server
 
 1. On a server with Docker and a domain, the owner downloads `compose.yaml`, `chromium-seccomp.json` and `env.example` from the latest release, the last one as `.env`, and fills it in.
-2. The owner runs `docker compose up --detach`. Compose pulls the published image and Caddy, and Caddy gets the certificate. The server runs only in its Docker image. A developer builds from the source with `compose.dev.yaml` instead.
+2. The owner runs `docker compose pull` and `docker compose up --detach`. Compose downloads the published image and Caddy, and Caddy gets the certificate. The server runs only in its Docker image. A developer builds from the source with `compose.dev.yaml` instead.
 3. The server starts, or lists every problem by variable name and ends with exit code 1.
 4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 
