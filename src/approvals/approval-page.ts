@@ -17,7 +17,7 @@ export function approvalForm(
   return page(
     "Approve a WhatsApp action",
     `<h1>${escapeHtml(view.summary.title)}</h1>
-<p class="muted">An AI client asked for this. It runs once, exactly as shown, only if you approve. This request expires at ${escapeHtml(view.expiresAt)}.</p>
+<p class="muted">Your AI assistant asked to do this. Nothing happens unless you approve, and then it runs once, exactly as shown. This request works until <time datetime="${escapeHtml(view.expiresAt)}">${escapeHtml(view.expiresAt.slice(11, 16))} UTC</time>.</p>
 ${notice}${details(view.summary)}
 <form method="post">
 <label for="password">Owner password</label>
@@ -47,14 +47,14 @@ export function approvalResult(status: ApprovalStatus): string {
       : `<dl><dt>Result</dt><dd>${escapeHtml(JSON.stringify(status.result, null, 2))}</dd></dl>`;
   return page(
     "WhatsApp action",
-    `<h1>${escapeHtml(status.title)}</h1><p class="muted">${escapeHtml(STATE_TEXT[status.state] ?? "")}</p>${result}<p class="muted">You can close this page. The AI client reads the result with wa_get_approval.</p>`,
+    `<h1>${escapeHtml(status.title)}</h1><p class="muted">${escapeHtml(STATE_TEXT[status.state] ?? "")}</p>${result}<p class="muted">You can close this page and go back to your AI assistant.</p>`,
   );
 }
 
 export function notFoundPage(): string {
   return page(
     "Not found",
-    `<h1>This approval link is unknown</h1><p class="muted">It may have expired, or the server restarted. Ask the AI client to request the action again.</p>`,
+    `<h1>This approval link no longer works</h1><p class="muted">It may have expired, or the server restarted. Ask your AI assistant to request the action again.</p>`,
   );
 }
 

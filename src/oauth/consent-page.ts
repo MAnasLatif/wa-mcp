@@ -12,11 +12,8 @@ export interface ConsentView {
 }
 
 const STYLE = `
-fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 0 0 16px; }
-legend { font-weight: 600; padding: 0 6px; }
-label.choice { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 6px 0; overflow-wrap: anywhere; }
-label.choice input { width: auto; margin-top: 5px; }
-select { width: 100%; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+fieldset{border:0;padding:0;margin:20px 0 0}
+legend{font-weight:600;padding:0 0 4px}
 `;
 
 function choice(
@@ -45,7 +42,7 @@ export function consentPage(view: ConsentView, message?: string): string {
   return page(
     "Connect a client to WhatsApp",
     `<h1>Connect ${escapeHtml(view.clientName)}?</h1>
-<p class="muted">This client chose its own name. After your decision, your browser goes to <strong>${escapeHtml(view.redirectHost)}</strong>. Continue only if you just connected it yourself.</p>
+<p class="muted">An AI app wants to use your WhatsApp accounts. It chose this name itself. After your decision, your browser goes to <strong>${escapeHtml(view.redirectHost)}</strong>. Continue only if you just connected it yourself.</p>
 ${notice}<form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="${escapeHtml(view.requestId)}">
 <fieldset><legend>Accounts it may use</legend>
