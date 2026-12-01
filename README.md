@@ -144,6 +144,24 @@ Accounts and their sessions are kept in the volume `sessions`. After a restart, 
 
 Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
 
+## Use the published image
+
+Every release publishes the image `ghcr.io/manaslatif/wa-mcp` for `linux/amd64` and `linux/arm64`, with signed build provenance. Its tags are the version, such as `0.1.0`, the minor version, such as `0.1`, and `latest`. To run it without the source, download the Compose file and the example settings of a release:
+
+```bash
+mkdir wa-mcp && cd wa-mcp
+curl -fsSLO https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/.env.example
+```
+
+Fill in `.env`, then start the published image instead of building one:
+
+```bash
+IMAGE=ghcr.io/manaslatif/wa-mcp:latest docker compose --profile https up --detach --no-build
+```
+
+Check where an image comes from with `gh attestation verify oci://ghcr.io/manaslatif/wa-mcp:latest --owner MAnasLatif`.
+
 ## Deploy on a server
 
 Any Linux server with Docker works, such as Amazon EC2, Google Compute Engine or another provider.
