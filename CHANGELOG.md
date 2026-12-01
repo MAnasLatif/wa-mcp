@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-01
+
+**Update if you run 0.2.0:** with the documented empty `PORT`, its container never becomes healthy and Caddy never starts, and an owner password that breaks a rule stops it again and again. Run `docker compose pull && docker compose up --detach --remove-orphans`; behind your own nginx, `docker compose pull wa-mcp && docker compose up --detach wa-mcp`. The accounts stay.
+
 ### Added
 
 - A guide to run the server behind an existing nginx, and which headers it reads
@@ -80,6 +84,7 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MAnasLatif/wa-mcp/releases/tag/v0.1.0
