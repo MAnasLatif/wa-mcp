@@ -82,6 +82,13 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_get_contact` | Returns a contact and its about text |
 | `wa_find_number` | Says whether a phone number uses WhatsApp |
 | `wa_get_media` | Returns the file of a message unchanged, inline up to 4 MB, with a download link for 15 minutes |
+| `wa_get_message_details` | Returns reactions, receipts, poll votes and the quoted message |
+| `wa_get_profile_picture` | Returns the address of a profile picture |
+| `wa_get_pinned_messages` | Returns the pinned messages of a chat |
+| `wa_list_status_updates` | Lists the status updates of contacts |
+| `wa_list_labels` | Lists WhatsApp Business labels, or the chats with one |
+| `wa_list_blocked_contacts` | Lists blocked contacts |
+| `wa_get_common_groups` | Lists the groups shared with a contact |
 | `wa_send_message` | Sends a text, optionally as a reply, to a chat the account already has |
 | `wa_send_file` | Sends an image, video, audio, document or sticker up to 16 MB |
 | `wa_react_to_message` | Adds or removes a reaction |
@@ -89,6 +96,12 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_forward_message` | Forwards a message to a chat the account already has |
 | `wa_star_message` | Stars or unstars a message |
 | `wa_update_chat` | Archives, pins, mutes or marks a chat as read or unread |
+| `wa_send_poll` | Sends a poll |
+| `wa_send_location` | Sends a location |
+| `wa_send_contact_card` | Sends contacts as cards |
+| `wa_vote_poll` | Votes in a poll |
+| `wa_pin_message` | Pins or unpins a message for everyone |
+| `wa_set_chat_labels` | Sets the WhatsApp Business labels of a chat |
 | `wa_delete_message` | Asks the owner to approve deleting a message |
 | `wa_send_to_new_chat` | Asks the owner to approve a message to a new number |
 | `wa_send_to_many` | Asks the owner to approve one text to several chats |
