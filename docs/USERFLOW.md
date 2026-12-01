@@ -70,6 +70,25 @@ flowchart TD
 
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
+## Webhooks
+
+```mermaid
+flowchart TD
+    ask["Owner asks the client to add a webhook"] --> link["Client gives a one-time link"]
+    link --> page["Owner enters a name, the endpoint, and all or chosen chats"]
+    page --> password{"Owner password right?"}
+    password -->|No| retry["Nothing saved. After five wrong ones the link locks"]
+    password -->|Yes| check{"https and a public address?"}
+    check -->|No| fix["The page shows the problem and keeps the input"]
+    check -->|Yes| secret["The page shows the secret once"]
+    secret --> deliver["New messages from the chosen chats reach the endpoint, signed"]
+```
+
+1. The owner copies the secret into the receiver, which checks the signature of every delivery.
+2. The owner asks the client how many webhooks there are, or what happened to the deliveries. The client lists them without secrets or content.
+3. The owner asks the client to test, pause, resume or delete a webhook. To change the endpoint or the chats, the client gives a link to the same page for that webhook.
+4. When the endpoint keeps failing, the server turns the webhook off, and the list says so. The owner fixes the endpoint and asks the client to resume it.
+
 ## Session expires
 
 1. The server notices that an account is disconnected. After a lost connection or a failed start it tries again by itself, up to five times, and `wa_list_accounts` shows when.
@@ -81,7 +100,7 @@ Section 8 of the SRS assigns every change to a row of the table (decisions D27 a
 
 - **Rename** changes the owner's name for the account.
 - **Disconnect** stops the account and keeps its session, so that it can reconnect without a QR code.
-- **Remove** needs approval outside the conversation. It logs the account out and deletes its session from the volume. An account that is not connected cannot be logged out, so the owner also removes it on the phone under Linked devices.
+- **Remove** needs approval outside the conversation. It logs the account out, deletes its session from the volume, and deletes its webhooks. An account that is not connected cannot be logged out, so the owner also removes it on the phone under Linked devices.
 
 ## Update, back up and move the server
 

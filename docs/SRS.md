@@ -46,7 +46,7 @@ Expose all applicable functionalities provided by the `whatsapp-web.js` library 
 
 Research the complete library documentation to ensure maximum API coverage. Coverage is measured against the version of the library that the project pins.
 
-Read conversation history live from WhatsApp. Do not keep a message database.
+Read conversation history live from WhatsApp. Do not keep a message database. A webhook keeps a received message only until it is delivered (D38).
 
 Provide separate tools for reading, writing, and destructive actions, and annotate them accordingly, so that clients can apply the correct approval to each.
 
@@ -73,7 +73,7 @@ The server must pass received WhatsApp content to the client unchanged:
 
 Use the connected AI client's intelligence instead of introducing a separate AI provider or requiring additional AI API keys.
 
-The server acts only on client requests. It must not reply to incoming messages automatically.
+The server acts only on client requests. It must not reply to incoming messages automatically. It may forward new messages to the owner's webhooks, as section 14 describes, but never replies itself.
 
 ## 6. Authentication and Session Recovery
 
@@ -123,6 +123,8 @@ Confirmation requirements:
 | Changes that affect other people or are hard to undo: removing members, promoting or demoting administrators, leaving a group, and blocking a contact | Approval by the user outside the AI conversation (D27) |
 | Posting a status or a channel post | Approval by the user outside the AI conversation, as multiple recipients (D28) |
 | Creating a group with members | Approval by the user outside the AI conversation, as multiple recipients (D27) |
+| Adding or changing a webhook | The owner password on the webhook page, never through the AI conversation (D38) |
+| Listing, testing, pausing, resuming or deleting a webhook | The client's own approval prompt, for clients with the manage permission (D39) |
 
 Approval outside the AI conversation uses the client's own dialog where supported, and otherwise a secure temporary webpage. The AI must not be able to grant this approval itself.
 
@@ -173,7 +175,7 @@ These must be explained to users in the documentation:
 - Transcription, text extraction, or any other processing of received message content or files.
 - Central hosting, customer sign-up, and multi-customer deployments.
 - Automatic replies to incoming messages.
-- A web dashboard, beyond the temporary pages for authentication and approval.
+- A web dashboard, beyond the temporary pages for authentication, approval and webhook setup.
 - Numbers that exist only on Meta's WhatsApp Business Platform API. The WhatsApp Business app is supported.
 
 ## 13. Decisions
@@ -219,3 +221,15 @@ Decisions keep their number. A decision that changes is marked as replaced, and 
 | D35 | Chromium runs with its own sandbox in Docker, through `chromium-seccomp.json`: Docker's default seccomp profile plus `chroot`, `clone` and `unshare`, the smallest set with which the sandbox starts. The container keeps no capabilities and `no-new-privileges`. Every page renders files from strangers, so isolating it is worth a third file next to `compose.yaml`, which every release carries. A host that blocks the sandbox in another way falls back with a warning. |
 | D36 | The server is its own OAuth authorization server, so that no other service is needed. Only the owner's password on the consent page grants anything, and it is asked for each client. A client gets a set of accounts, reading or also sending and changing, and optionally managing, which needs all accounts. The static token stays, with every permission, for clients that cannot use OAuth. The default account of D31 is kept for each client and used only for reading. |
 | D37 | The owner password may have 4 to 200 characters, at the owner's request, and 12 or more are recommended. It is optional, so one that cannot be used switches approvals and OAuth off and is named in the log, and never stops the server. Because the consent page is public and four digits are only 10,000 passwords, the wait after five wrong ones doubles each time, from 15 minutes up to a day, and a right password does not end it. |
+| D38 | Webhooks send each new message that someone else writes in the chosen chats of an account to an endpoint of the owner, at the owner's request. A webhook is added and changed only on a one-time page with the owner password, so that no client can send the account's messages elsewhere. The server creates the secret, shows it once, and signs every delivery as Standard Webhooks describes. Webhooks and waiting deliveries are kept in `webhooks.db` on the data volume, with the SQLite module built into Node.js, so no dependency or service is added; a message is kept only until its delivery finishes. Endpoints must use https and resolve only to public addresses, except in development. |
+| D39 | Clients list, test, pause, resume and delete webhooks in the conversation, at the owner's request, and only with the manage permission. Deleting needs only the client's own prompt: it stops sending and reveals nothing, and adding the webhook again needs the owner. No tool shows a secret, the path of an endpoint, or message content. |
+| D40 | A delivery is sent at least once: it is stored before it is sent, tried up to seven times within about two hours with the same `webhook-id`, and sent again after a restart. After five failed deliveries in a row, the webhook is turned off. Only new messages from other people are sent, without the account's own messages, statuses and channel posts. Messages that arrive while an account is disconnected or a webhook is paused are not sent later. A file is not sent; a link to it, valid for 15 minutes, is. |
+
+## 14. Webhooks
+
+- The owner can add webhooks to an account, each with a name, an https endpoint, and either all chats or chosen contacts and groups (D38).
+- A client gives the owner a one-time link to the page, which works for 30 minutes and locks after five wrong passwords. Wrong passwords there count together with approvals.
+- A chat chosen by its phone-number ID also matches a message that arrives with its private `@lid` ID, and the other way round.
+- Each delivery is a signed `POST` with the message as JSON, in the same shape that `wa_read_messages` returns. The receiver's answer is ignored, except its status.
+- Clients with the manage permission can list webhooks and their latest deliveries, send a test event, pause, resume and delete them (D39). Retries, limits and what is not sent are in D40.
+- Removing an account deletes its webhooks. Logs never contain an endpoint, a secret or message content.
