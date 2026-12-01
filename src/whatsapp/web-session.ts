@@ -5,13 +5,20 @@ import whatsapp from "whatsapp-web.js";
 import { AccountError } from "../accounts/errors.js";
 import type {
   CloseReason,
+  ReceivedMessage,
   SessionEvents,
   SessionFactory,
   WhatsAppSession,
 } from "../accounts/session.js";
 import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
 import type { Browser } from "./browser.js";
-import { type WebPage, WebPort, type WebReader } from "./web-port.js";
+import {
+  toMessageView,
+  type WebMessage,
+  type WebPage,
+  WebPort,
+  type WebReader,
+} from "./web-port.js";
 
 /** Stops offering codes after a few minutes, so that a forgotten sign-in does not keep a browser open. */
 const MAX_QR_CODES = 10;
@@ -38,6 +45,10 @@ export interface WebClient extends Pick<EventEmitter, "on">, WebReader {
   /** Signs out of WhatsApp, closes the browser and deletes the profile. */
   logout(): Promise<void>;
   requestPairingCode(phoneNumber: string, showNotification?: boolean): Promise<string>;
+  /** The private ID and the phone-number ID of each person, as far as WhatsApp Web knows them. */
+  getContactLidAndPhone(
+    userIds: string[],
+  ): Promise<ReadonlyArray<{ readonly lid?: string; readonly pn?: string }>>;
   readonly pupBrowser?: WebBrowser | undefined;
   readonly pupPage?: (WebPage & WebTab) | null | undefined;
 }
@@ -101,6 +112,12 @@ export class WebSession implements WhatsAppSession {
     client.on("ready", events.onReady);
     client.on("auth_failure", () => events.onClosed("signed_out"));
     client.on("disconnected", (reason) => events.onClosed(toCloseReason(reason)));
+    client.on("message", (message: WebMessage) => {
+      const received = toReceivedMessage(message, (ids) => client.getContactLidAndPhone(ids));
+      if (received !== undefined) {
+        events.onMessage(received);
+      }
+    });
   }
 
   async start(): Promise<void> {
@@ -158,6 +175,52 @@ export class WebSession implements WhatsAppSession {
       this.#client.pupBrowser?.process()?.kill("SIGKILL");
     }
   }
+}
+
+/** Looking up the other ID of a person needs WhatsApp Web, which may hang. */
+const ID_LOOKUP_TIMEOUT_MS = 10_000;
+
+/** Chats that are not a person or a group: statuses, broadcast lists and channels. */
+const NOT_A_CHAT = /@(broadcast|newsletter)$/;
+
+type IdLookup = (
+  ids: string[],
+) => Promise<
+  ReadonlyArray<{ readonly lid?: string | undefined; readonly pn?: string | undefined }>
+>;
+
+/**
+ * Turns a message that the library reports as received into the event of the session, or
+ * undefined for one that no webhook should see: the account's own, a status, a broadcast list
+ * or a channel post.
+ */
+export function toReceivedMessage(
+  message: WebMessage,
+  lookup: IdLookup,
+): ReceivedMessage | undefined {
+  if (message.fromMe || NOT_A_CHAT.test(message.from)) {
+    return undefined;
+  }
+  const view = toMessageView(message);
+  const chatId = view.chatId;
+  return {
+    message: view,
+    chatIds: async () => {
+      if (chatId.endsWith("@g.us")) {
+        return [chatId];
+      }
+      try {
+        const found = await withinTime(lookup([chatId]), ID_LOOKUP_TIMEOUT_MS);
+        const other = found?.[0];
+        const ids = [chatId, other?.lid, other?.pn].filter(
+          (id): id is string => typeof id === "string" && id !== "",
+        );
+        return [...new Set(ids)];
+      } catch {
+        return [chatId];
+      }
+    },
+  };
 }
 
 /** The result of the work, or undefined when it did not finish in time. */

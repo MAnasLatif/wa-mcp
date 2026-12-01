@@ -9,6 +9,7 @@ import {
   profileDirectory,
   removeProfileLocks,
   toCloseReason,
+  toReceivedMessage,
   WebSession,
 } from "./web-session.js";
 
@@ -70,6 +71,9 @@ class FakeClient extends EventEmitter {
   readonly transferChannelOwnership = vi.fn();
   readonly revokeStatusMessage = vi.fn();
   readonly sendResponseToScheduledEvent = vi.fn();
+  readonly getContactLidAndPhone = vi.fn(
+    async (_ids: string[]): Promise<Array<{ lid?: string; pn?: string }>> => [],
+  );
 }
 
 function create(client = new FakeClient()) {
@@ -79,6 +83,7 @@ function create(client = new FakeClient()) {
     onSigningIn: vi.fn(),
     onReady: vi.fn(),
     onClosed: vi.fn(),
+    onMessage: vi.fn(),
   };
   return { client, events, session: new WebSession(client, events, { openMs: 50, closeMs: 50 }) };
 }
@@ -130,6 +135,79 @@ describe("chromeArguments", () => {
 
   it("turns the sandbox off only when asked", () => {
     expect(chromeArguments({ sandbox: false })).toContain("--no-sandbox");
+  });
+});
+
+function webMessage(from: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: { _serialized: `false_${from}_ABC` },
+    from,
+    to: "999@c.us",
+    fromMe: false,
+    timestamp: 1_764_583_200,
+    type: "chat",
+    body: "Hello",
+    hasMedia: false,
+    ...overrides,
+  };
+}
+
+describe("received messages", () => {
+  it("reports a new message from someone else", async () => {
+    const { client, events } = create();
+    client.getContactLidAndPhone.mockResolvedValue([{ lid: "555@lid", pn: "923001234567@c.us" }]);
+
+    client.emit("message", webMessage("923001234567@c.us"));
+
+    const received = events.onMessage.mock.calls[0]?.[0];
+    expect(received.message).toMatchObject({ chatId: "923001234567@c.us", body: "Hello" });
+    expect(await received.chatIds()).toEqual(["923001234567@c.us", "555@lid"]);
+    expect(client.getContactLidAndPhone).toHaveBeenCalledWith(["923001234567@c.us"]);
+  });
+
+  it.each([
+    ["the account's own message", webMessage("1@c.us", { fromMe: true })],
+    ["a status", webMessage("status@broadcast")],
+    ["a channel post", webMessage("1203@newsletter")],
+  ])("leaves out %s", (_name, message) => {
+    const { client, events } = create();
+
+    client.emit("message", message);
+
+    expect(events.onMessage).not.toHaveBeenCalled();
+  });
+
+  it("names a group by its own ID without asking WhatsApp", async () => {
+    const lookup = vi.fn();
+    const received = toReceivedMessage(
+      webMessage("1203630@g.us", { author: "923001234567@c.us" }),
+      lookup,
+    );
+
+    expect(await received?.chatIds()).toEqual(["1203630@g.us"]);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chat's own ID when the lookup fails or finds nothing", async () => {
+    const failing = toReceivedMessage(webMessage("555@lid"), async () => {
+      throw new Error("Evaluation failed");
+    });
+    const empty = toReceivedMessage(webMessage("555@lid"), async () => [{}]);
+
+    expect(await failing?.chatIds()).toEqual(["555@lid"]);
+    expect(await empty?.chatIds()).toEqual(["555@lid"]);
+  });
+
+  it("stops waiting for a lookup that hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const received = toReceivedMessage(webMessage("555@lid"), never);
+      const ids = received?.chatIds();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await ids).toEqual(["555@lid"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -279,6 +357,7 @@ describe("createWebSessionFactory", () => {
       onSigningIn: vi.fn(),
       onReady: vi.fn(),
       onClosed: vi.fn(),
+      onMessage: vi.fn(),
     };
     const session = createWebSessionFactory({
       path: "/nonexistent/chrome",

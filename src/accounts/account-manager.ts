@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging/logger.js";
 import type { AccountStore } from "../storage/account-store.js";
 import { AccountError } from "./errors.js";
-import type { CloseReason, SessionFactory, WhatsAppSession } from "./session.js";
+import type { CloseReason, ReceivedMessage, SessionFactory, WhatsAppSession } from "./session.js";
 import type { WhatsAppPort } from "./whatsapp-port.js";
 
 const MAX_NAME_LENGTH = 60;
@@ -30,6 +30,8 @@ export interface AccountManagerOptions {
   readonly deleteProfile?: (accountId: string) => Promise<void>;
   /** The waits before each automatic try to connect again. */
   readonly retryDelaysMs?: readonly number[];
+  /** Receives each new message from someone else, with the account it arrived at. */
+  readonly onMessage?: (accountId: string, received: ReceivedMessage) => void;
 }
 
 /** Five tries within about eight minutes, so that a short outage heals without the owner. */
@@ -89,6 +91,7 @@ export class AccountManager {
   readonly #logger: Logger;
   readonly #deleteProfile: (accountId: string) => Promise<void>;
   readonly #retryDelaysMs: readonly number[];
+  readonly #onMessage: (accountId: string, received: ReceivedMessage) => void;
   /** The latest write. The store runs writes in order, so this one finishes last. */
   #saving: Promise<void> = Promise.resolve();
   #isStopping = false;
@@ -104,6 +107,7 @@ export class AccountManager {
     this.#logger = logger;
     this.#deleteProfile = options.deleteProfile ?? (async () => undefined);
     this.#retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+    this.#onMessage = options.onMessage ?? (() => undefined);
   }
 
   /** Reads the stored accounts, and connects again each one that was connected. */
@@ -351,6 +355,15 @@ export class AccountManager {
           this.#update(account, "connected");
         }),
       onClosed: closeLater,
+      onMessage: (received) =>
+        ifCurrent(() => {
+          try {
+            this.#onMessage(account.id, received);
+          } catch {
+            // A listener must never break the session that reported the message.
+            this.#logger.error("account.message_listener_failed", { accountId: account.id });
+          }
+        }),
     });
     account.session = session;
     account.problem = undefined;
