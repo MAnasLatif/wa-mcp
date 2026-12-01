@@ -59,6 +59,18 @@ export function createApprovalHandler(store: ApprovalStore): ApprovalHandler {
       store.decline(token);
     } else {
       const outcome = await store.approve(token, form.get("password") ?? "");
+      if (outcome.kind === "locked") {
+        const until = outcome.until.toISOString();
+        send(
+          response,
+          429,
+          approvalForm(
+            view,
+            `Too many wrong passwords. Passwords are accepted again at ${until}. Restarting the server ends the wait.`,
+          ),
+        );
+        return;
+      }
       if (outcome.kind === "wrong_password") {
         send(
           response,

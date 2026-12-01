@@ -440,13 +440,14 @@ describe("OAuth", () => {
         ["account", "all"],
         ["level", "read"],
       ]);
-    for (let round = 0; round < 4; round += 1) {
-      const request = await requestId(authorizeUrl(id));
-      for (let index = 0; index < 5; index += 1) {
-        expect((await guess(request)).status).toBe(403);
-      }
-      expect((await guess(request)).status).toBe(404);
+    const request = await requestId(authorizeUrl(id));
+    for (let index = 0; index < 4; index += 1) {
+      expect(await (await guess(request)).text()).toContain("tries are left");
     }
+    const fifth = await guess(request);
+    expect(fifth.status).toBe(403);
+    expect(await fifth.text()).toContain("accepted again at");
+    expect((await guess(request)).status).toBe(404);
     const locked = await decide(
       await requestId(authorizeUrl(id)),
       allow(["account", "all"], ["level", "read"]),

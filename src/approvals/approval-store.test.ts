@@ -4,9 +4,12 @@ import {
   APPROVAL_LIFETIME_MS,
   APPROVAL_TOKEN_PATTERN,
   ApprovalStore,
-  ATTEMPT_WINDOW_MS,
+  ATTEMPTS_PER_LOCK,
   ATTEMPTS_PER_REQUEST,
-  ATTEMPTS_PER_WINDOW,
+  FIRST_LOCK_MS,
+  FORGET_AFTER_MS,
+  LONGEST_LOCK_MS,
+  lockMs,
   OwnerPassword,
 } from "./approval-store.js";
 
@@ -22,6 +25,59 @@ function store(now?: () => number) {
 }
 
 describe("OwnerPassword", () => {
+  const wrong = (password: OwnerPassword, times: number) => {
+    for (let index = 0; index < times; index += 1) {
+      password.check("wrong");
+    }
+  };
+
+  it("waits twice as long after each five wrong passwords, up to a day", () => {
+    let now = 0;
+    const password = new OwnerPassword(PASSWORD, () => now);
+    const waits: number[] = [];
+    for (let lock = 0; lock < 9; lock += 1) {
+      wrong(password, ATTEMPTS_PER_LOCK);
+      const until = password.lockedUntil?.getTime() ?? now;
+      waits.push((until - now) / 60_000);
+      expect(password.check(PASSWORD)).toBe("locked");
+      now = until;
+    }
+
+    expect(waits).toEqual([15, 30, 60, 120, 240, 480, 960, 1440, 1440]);
+    expect(LONGEST_LOCK_MS).toBe(1440 * 60_000);
+    expect(password.check(PASSWORD)).toBe("match");
+  });
+
+  it("does not reset the wait with the right password, only after a week without a wrong one", () => {
+    let now = 0;
+    const password = new OwnerPassword(PASSWORD, () => now);
+    wrong(password, ATTEMPTS_PER_LOCK);
+    now += FIRST_LOCK_MS;
+    expect(password.check(PASSWORD)).toBe("match");
+    wrong(password, ATTEMPTS_PER_LOCK);
+    expect((password.lockedUntil?.getTime() ?? 0) - now).toBe(2 * FIRST_LOCK_MS);
+
+    now += FORGET_AFTER_MS + 2 * FIRST_LOCK_MS;
+    wrong(password, ATTEMPTS_PER_LOCK);
+    expect((password.lockedUntil?.getTime() ?? 0) - now).toBe(FIRST_LOCK_MS);
+  });
+
+  // A password may have four digits. Guessing all of them as fast as the limit allows, without
+  // pause, must take years. Each check takes scrypt, so the schedule is counted here instead.
+  it("makes trying every password of four digits take years", () => {
+    let waited = 0;
+    for (
+      let tried = 0, locks = 0;
+      tried + ATTEMPTS_PER_LOCK <= 10_000;
+      tried += ATTEMPTS_PER_LOCK
+    ) {
+      waited += lockMs(locks);
+      locks += 1;
+    }
+
+    expect(waited / (365 * 24 * 60 * 60 * 1000)).toBeGreaterThan(5);
+  });
+
   it("accepts only the owner's password, in any Unicode form", () => {
     const password = new OwnerPassword("café password");
 
@@ -95,22 +151,21 @@ describe("ApprovalStore", () => {
     expect(approvals.status(id)?.state).toBe("locked");
   });
 
-  it("locks every approval after twenty wrong passwords in fifteen minutes", async () => {
+  it("locks every approval after five wrong passwords, and keeps the request waiting", async () => {
     let now = 0;
     const approvals = store(() => now);
-    for (let index = 0; index < ATTEMPTS_PER_WINDOW / 2; index += 1) {
+    for (let index = 0; index < ATTEMPTS_PER_LOCK; index += 1) {
       const { token } = approvals.create(SUMMARY, async () => ({}));
       await approvals.approve(token, "wrong");
-      await approvals.approve(token, "wrong");
     }
-    const { token } = approvals.create(SUMMARY, async () => ({ status: "done" }));
+    const { id, token } = approvals.create(SUMMARY, async () => ({ status: "done" }));
 
     expect(await approvals.approve(token, PASSWORD)).toEqual({
-      kind: "not_waiting",
-      state: "locked",
+      kind: "locked",
+      until: new Date(FIRST_LOCK_MS),
     });
-
-    now += ATTEMPT_WINDOW_MS;
+    expect(approvals.status(id)?.state).toBe("waiting_for_owner");
+    now += FIRST_LOCK_MS;
     const later = approvals.create(SUMMARY, async () => ({ status: "done" }));
     expect((await approvals.approve(later.token, PASSWORD)).kind).toBe("done");
   });

@@ -4,7 +4,11 @@ import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
 import { createApprovalHandler } from "./approvals/approval-route.js";
 import { ApprovalStore, OwnerPassword } from "./approvals/approval-store.js";
-import { loadConfiguration } from "./config/configuration.js";
+import {
+  type Configuration,
+  loadConfiguration,
+  OWNER_PASSWORD_RECOMMENDED,
+} from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { MediaLinks } from "./media/media-links.js";
 import { createMediaHandler } from "./media/media-route.js";
@@ -72,6 +76,24 @@ async function prepareBrowser(logger: Logger, browser?: Browser): Promise<Browse
   return found;
 }
 
+/** The server runs without the password, so the log is the only place that can say why. */
+function reportOwnerPassword(configuration: Configuration, logger: Logger): void {
+  const { ownerPassword, ownerPasswordProblem } = configuration;
+  if (ownerPasswordProblem !== undefined) {
+    logger.error("configuration.owner_password_not_used", {
+      reason: ownerPasswordProblem,
+      off: "approvals and OAuth",
+    });
+  } else if (
+    ownerPassword !== undefined &&
+    [...ownerPassword].length < OWNER_PASSWORD_RECOMMENDED
+  ) {
+    logger.warn("configuration.owner_password_short", {
+      recommended: OWNER_PASSWORD_RECOMMENDED,
+    });
+  }
+}
+
 /**
  * Validates the configuration, takes the data volume and starts the server.
  *
@@ -85,6 +107,7 @@ export async function start(
   options: StartOptions = {},
 ): Promise<RunningServer> {
   const configuration = loadConfiguration(variables);
+  reportOwnerPassword(configuration, logger);
   const dataDirectory = options.dataDirectory ?? DATA_DIRECTORY;
   const createSession =
     options.createSession ??

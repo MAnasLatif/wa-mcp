@@ -337,11 +337,7 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
       pending.attempts += 1;
       if (check === "locked" || pending.attempts >= ATTEMPTS_PER_REQUEST) {
         requests.delete(id);
-        html(
-          response,
-          403,
-          oauthErrorPage("Too many wrong passwords. Wait 15 minutes, then connect it again."),
-        );
+        html(response, 403, oauthErrorPage(lockedMessage(password.lockedUntil)));
       } else {
         again(403, `Wrong password. ${ATTEMPTS_PER_REQUEST - pending.attempts} tries are left.`);
       }
@@ -460,6 +456,12 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
       fail(response, 404, "not_found", "Not found.");
     }
   };
+}
+
+function lockedMessage(until: Date | undefined): string {
+  return until === undefined
+    ? "Too many wrong passwords for this request. Connect the client again."
+    : `Too many wrong passwords. Passwords are accepted again at ${until.toISOString()}. Restarting the server ends the wait.`;
 }
 
 /** The part of a redirect address that the page's policy has to name. */
