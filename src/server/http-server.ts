@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import type { Logger } from "../logging/logger.js";
+import type { MediaHandler } from "../media/media-route.js";
 import { createAuthorizationCheck } from "./access.js";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -16,6 +17,8 @@ export interface HttpServerOptions {
   readonly allowLocal: boolean;
   readonly handler: McpHttpHandler;
   readonly logger: Logger;
+  /** Serves download links at /media/<token>. */
+  readonly media?: MediaHandler;
 }
 
 function sendJson(
@@ -42,6 +45,16 @@ function isRoutable(request: IncomingMessage): request is RoutableRequest {
 
 function pathOf(request: IncomingMessage): string {
   return (request.url ?? "").split("?", 1)[0] ?? "";
+}
+
+const MEDIA_PREFIX = "/media/";
+
+/** Names a route for the log. A path that is not known could contain anything, such as a token. */
+function routeOf(path: string): string {
+  if (path === "/mcp" || path === "/health") {
+    return path;
+  }
+  return path.startsWith(MEDIA_PREFIX) ? "/media" : "unknown";
 }
 
 export function createHttpServer(options: HttpServerOptions): Server {
@@ -88,9 +101,16 @@ export function createHttpServer(options: HttpServerOptions): Server {
     const startedAt = performance.now();
     const requestId = randomUUID();
     const path = pathOf(request);
-    // A path that is not known could contain anything, so it is never logged.
-    const route = path === "/mcp" || path === "/health" ? path : "unknown";
+    const route = routeOf(path);
     response.setHeader("x-request-id", requestId);
+    const fail = () => {
+      logger.error("http.request_failed", { requestId, route });
+      if (response.headersSent) {
+        response.destroy();
+      } else {
+        sendJson(response, 500, { error: "The request could not be completed." });
+      }
+    };
     response.once("close", () => {
       logger.info("http.request", {
         requestId,
@@ -103,14 +123,11 @@ export function createHttpServer(options: HttpServerOptions): Server {
     if (path === "/health") {
       serveHealth(request, response);
     } else if (path === "/mcp") {
-      serveMcp(request, response).catch(() => {
-        logger.error("http.request_failed", { requestId, route });
-        if (response.headersSent) {
-          response.destroy();
-        } else {
-          sendJson(response, 500, { error: "The request could not be completed." });
-        }
-      });
+      serveMcp(request, response).catch(fail);
+    } else if (route === "/media" && options.media !== undefined) {
+      if (hasValidHost(request, response)) {
+        options.media(path.slice(MEDIA_PREFIX.length), request, response).catch(fail);
+      }
     } else {
       sendJson(response, 404, { error: "Not found." });
     }
