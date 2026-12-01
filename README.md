@@ -80,6 +80,7 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_list_contacts` | Lists saved contacts, or all WhatsApp users the account knows |
 | `wa_get_contact` | Returns a contact and its about text |
 | `wa_find_number` | Says whether a phone number uses WhatsApp |
+| `wa_get_media` | Returns the file of a message unchanged, inline up to 4 MB, with a download link for 15 minutes |
 
 Reading tools return text exactly as received and mark it as untrusted data. A newly linked account has only recent messages; the phone sends older ones over time.
 

@@ -41,7 +41,7 @@ sequenceDiagram
 
 If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
 
-## Read (chats, messages and contacts implemented, files and permissions planned)
+## Read (chats, messages, contacts and files implemented, permissions planned)
 
 1. The client asks for chats, messages, contacts or files of an account, and names the account.
 2. The server checks the permissions of the client.
