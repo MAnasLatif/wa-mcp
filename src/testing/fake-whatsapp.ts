@@ -2,6 +2,8 @@ import { Readable } from "node:stream";
 import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type { SessionEvents, WhatsAppSession } from "../accounts/session.js";
 import type {
+  ChannelAdminAction,
+  ChannelView,
   ChatChanges,
   ChatDetails,
   ChatSummary,
@@ -298,6 +300,74 @@ export class FakePort implements WhatsAppPort {
 
   async deleteSavedContact(phoneNumber: string): Promise<void> {
     this.changes.push(`unsave:${phoneNumber}`);
+  }
+
+  channels: ChannelView[] = [];
+  notes = new Map<string, string>();
+
+  async listChannels(query?: string): Promise<readonly ChannelView[]> {
+    return query === undefined
+      ? this.channels
+      : this.channels.filter((item) => item.name.includes(query));
+  }
+
+  async getChannelByInvite(code: string): Promise<ChannelView> {
+    const found = this.channels[0];
+    if (code !== "ChannelCode123" || found === undefined) {
+      throw new NotFoundError("This channel invite is not valid.");
+    }
+    return found;
+  }
+
+  async followChannel(channelId: string, follow: boolean): Promise<void> {
+    this.changes.push(`follow:${channelId}:${follow}`);
+  }
+
+  async createChannel(
+    name: string,
+    description: string | undefined,
+  ): Promise<{ readonly channelId: string; readonly inviteLink: string | null }> {
+    this.changes.push(`channel:${name}:${description ?? ""}`);
+    return {
+      channelId: "555@newsletter",
+      inviteLink: "https://whatsapp.com/channel/ChannelCode123",
+    };
+  }
+
+  async updateChannel(
+    channelId: string,
+    changes: { readonly name?: string; readonly description?: string },
+  ): Promise<void> {
+    this.changes.push(`update-channel:${channelId}:${JSON.stringify(changes)}`);
+  }
+
+  async manageChannelAdmin(
+    channelId: string,
+    action: ChannelAdminAction,
+    contactId: string | null,
+  ): Promise<void> {
+    this.changes.push(`channel-admin:${channelId}:${action}:${contactId}`);
+  }
+
+  async deleteChannel(channelId: string): Promise<void> {
+    this.changes.push(`delete-channel:${channelId}`);
+  }
+
+  async deleteStatus(messageId: string): Promise<void> {
+    this.changes.push(`delete-status:${messageId}`);
+  }
+
+  async deleteChat(chatId: string, clearOnly: boolean): Promise<void> {
+    await this.getChat(chatId);
+    this.changes.push(`${clearOnly ? "clear" : "delete"}-chat:${chatId}`);
+  }
+
+  async getCustomerNote(chatId: string): Promise<string | null> {
+    return this.notes.get(chatId) ?? null;
+  }
+
+  async setCustomerNote(chatId: string, note: string): Promise<void> {
+    this.notes.set(chatId, note);
   }
 
   async #groupOf(chatId: string): Promise<void> {

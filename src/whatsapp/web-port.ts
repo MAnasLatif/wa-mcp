@@ -2,6 +2,8 @@ import type { Readable } from "node:stream";
 import whatsapp, { type Contact } from "whatsapp-web.js";
 import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type {
+  ChannelAdminAction,
+  ChannelView,
   ChatChanges,
   ChatDetails,
   ChatSummary,
@@ -138,6 +140,10 @@ export interface WebChat {
   approveGroupMembershipRequests?(options: WebRequestOptions): Promise<readonly WebRequestResult[]>;
   rejectGroupMembershipRequests?(options: WebRequestOptions): Promise<readonly WebRequestResult[]>;
   leave?(): Promise<void>;
+  delete?(): Promise<boolean>;
+  clearMessages?(): Promise<boolean>;
+  getCustomerNote?(): Promise<{ readonly content?: string } | null>;
+  addOrEditCustomerNote?(note: string): Promise<void>;
   getPinnedMessages?(): Promise<readonly WebMessage[]>;
   /** Asks the phone to send older messages of this chat. */
   syncHistory?(): Promise<boolean>;
@@ -238,6 +244,35 @@ export interface WebReader {
     syncToAddressbook?: boolean,
   ): Promise<void>;
   deleteAddressbookContact(phoneNumber: string): Promise<void>;
+  getChannels(): Promise<readonly WebChannel[]>;
+  searchChannels(options: { searchText: string; limit: number }): Promise<readonly WebChannel[]>;
+  getChannelByInviteCode(code: string): Promise<WebChannel>;
+  subscribeToChannel(channelId: string): Promise<boolean>;
+  unsubscribeFromChannel(channelId: string): Promise<boolean>;
+  createChannel(
+    title: string,
+    options: { description?: string },
+  ): Promise<{ readonly nid: WebId; readonly inviteLink?: string } | string>;
+  deleteChannel(channelId: string): Promise<boolean>;
+  sendChannelAdminInvite(chatId: string, channelId: string): Promise<boolean>;
+  revokeChannelAdminInvite(channelId: string, userId: string): Promise<boolean>;
+  demoteChannelAdmin(channelId: string, userId: string): Promise<boolean>;
+  acceptChannelAdminInvite(channelId: string): Promise<boolean>;
+  transferChannelOwnership(
+    channelId: string,
+    newOwnerId: string,
+    options: { shouldDismissSelfAsAdmin: boolean },
+  ): Promise<boolean>;
+  revokeStatusMessage(messageId: string): Promise<void>;
+}
+
+export interface WebChannel {
+  readonly id: WebId;
+  readonly name: string;
+  readonly description?: string;
+  readonly isMuted?: boolean;
+  setSubject?(subject: string): Promise<boolean>;
+  setDescription?(description: string): Promise<boolean>;
 }
 
 /** What whatsapp-web.js sends: a text, a file, a poll, a location or contact cards. */
@@ -862,6 +897,136 @@ export class WebPort implements WhatsAppPort {
     await this.#within(this.#client.deleteAddressbookContact(phoneNumber));
   }
 
+  async listChannels(query?: string): Promise<readonly ChannelView[]> {
+    const channels = await this.#within(
+      query === undefined
+        ? this.#client.getChannels()
+        : this.#client.searchChannels({ searchText: query, limit: 50 }),
+    );
+    return channels.map(toChannelView);
+  }
+
+  async getChannelByInvite(code: string): Promise<ChannelView> {
+    try {
+      return toChannelView(await this.#within(this.#client.getChannelByInviteCode(code)));
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new NotFoundError("This channel invite is not valid.");
+    }
+  }
+
+  async followChannel(channelId: string, follow: boolean): Promise<void> {
+    const done = await this.#within(
+      follow
+        ? this.#client.subscribeToChannel(channelId)
+        : this.#client.unsubscribeFromChannel(channelId),
+    );
+    if (!done) {
+      throw new AccountError("WhatsApp did not accept this. Check the channel ID.");
+    }
+  }
+
+  async createChannel(
+    name: string,
+    description: string | undefined,
+  ): Promise<{ readonly channelId: string; readonly inviteLink: string | null }> {
+    const result = await this.#within(
+      this.#client.createChannel(name, description === undefined ? {} : { description }),
+    );
+    if (typeof result === "string") {
+      throw new AccountError(`WhatsApp did not create the channel: ${result}`);
+    }
+    return { channelId: result.nid._serialized, inviteLink: result.inviteLink ?? null };
+  }
+
+  async updateChannel(
+    channelId: string,
+    changes: { readonly name?: string; readonly description?: string },
+  ): Promise<void> {
+    const channel = (await this.#chat(channelId)) as unknown as WebChannel;
+    for (const [value, change] of [
+      [changes.name, channel.setSubject?.bind(channel)],
+      [changes.description, channel.setDescription?.bind(channel)],
+    ] as const) {
+      if (value !== undefined && !(await this.#within(this.#need(change, "change")(value)))) {
+        throw new AccountError(
+          "WhatsApp did not accept the change. Only channel admins can make it.",
+        );
+      }
+    }
+  }
+
+  async manageChannelAdmin(
+    channelId: string,
+    action: ChannelAdminAction,
+    contactId: string | null,
+  ): Promise<void> {
+    if (action !== "accept" && contactId === null) {
+      throw new AccountError("Name the contact for this action.");
+    }
+    const user = contactId ?? "";
+    const calls: Readonly<Record<ChannelAdminAction, () => Promise<boolean>>> = {
+      invite: () => this.#client.sendChannelAdminInvite(user, channelId),
+      revoke_invite: () => this.#client.revokeChannelAdminInvite(channelId, user),
+      demote: () => this.#client.demoteChannelAdmin(channelId, user),
+      accept: () => this.#client.acceptChannelAdminInvite(channelId),
+      transfer: () =>
+        this.#client.transferChannelOwnership(channelId, user, { shouldDismissSelfAsAdmin: false }),
+    };
+    if (!(await this.#within(calls[action]()))) {
+      throw new AccountError(
+        "WhatsApp did not accept this. Only the channel's owner or admins can do it.",
+      );
+    }
+  }
+
+  async deleteChannel(channelId: string): Promise<void> {
+    if (!(await this.#within(this.#client.deleteChannel(channelId)))) {
+      throw new AccountError("WhatsApp did not delete the channel. Only its owner can.");
+    }
+  }
+
+  async deleteStatus(messageId: string): Promise<void> {
+    await this.#within(this.#client.revokeStatusMessage(messageId));
+  }
+
+  async deleteChat(chatId: string, clearOnly: boolean): Promise<void> {
+    const chat = await this.#chat(chatId);
+    const change = clearOnly ? chat.clearMessages?.bind(chat) : chat.delete?.bind(chat);
+    if (!(await this.#within(this.#need(change, clearOnly ? "clear" : "delete")()))) {
+      throw new AccountError("WhatsApp did not accept this.");
+    }
+  }
+
+  async getCustomerNote(chatId: string): Promise<string | null> {
+    const chat = await this.#chat(chatId);
+    const note = await this.#notes(
+      this.#need(chat.getCustomerNote?.bind(chat), "read the note of")(),
+    );
+    return note?.content ?? null;
+  }
+
+  async setCustomerNote(chatId: string, note: string): Promise<void> {
+    const chat = await this.#chat(chatId);
+    await this.#notes(this.#need(chat.addOrEditCustomerNote?.bind(chat), "write a note on")(note));
+  }
+
+  /** whatsapp-web.js 1.34.8 looks for a notes setting that current WhatsApp Web no longer has. */
+  async #notes<T>(work: Promise<T>): Promise<T> {
+    try {
+      return await this.#within(work);
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      throw new AccountError(
+        "WhatsApp Web did not allow customer notes. They need WhatsApp Business, and whatsapp-web.js 1.34.8 cannot use them with the current WhatsApp Web.",
+      );
+    }
+  }
+
   async #group(chatId: string): Promise<WebChat> {
     const chat = await this.#chat(chatId);
     if (!chat.isGroup) {
@@ -1059,6 +1224,15 @@ export function toMessageView(message: WebMessage): MessageView {
     };
   }
   return view;
+}
+
+function toChannelView(channel: WebChannel): ChannelView {
+  return {
+    id: channel.id._serialized,
+    name: channel.name,
+    description: channel.description ?? "",
+    muted: channel.isMuted === true,
+  };
 }
 
 function toContactView(contact: WebContact): ContactView {
