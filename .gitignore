@@ -12,8 +12,6 @@ coverage/
 !.env.example
 
 # WhatsApp session data
-.wwebjs_auth/
-.wwebjs_cache/
 
 # Logs
 *.log

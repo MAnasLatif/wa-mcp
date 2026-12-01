@@ -19,5 +19,6 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 - `CHROME_LOW_MEMORY` and the limits of 512 MB and a tenth of a processor in `compose.yaml`
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
+- `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
 [Unreleased]: https://github.com/MAnasLatif/wa-mcp/commits/main

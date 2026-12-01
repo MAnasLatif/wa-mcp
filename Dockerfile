@@ -27,10 +27,9 @@ RUN apt-get update \
   && chown node:node /data
 # With a tenth of a processor, the browser took all of it while loading, and the server
 # missed its health checks for three minutes. A lower priority keeps the server answering.
-# The server finds this wrapper itself, and checks at startup whether the host allows the
-# sandbox of Chromium. See decision D23.
+# The server uses only this wrapper, and checks at startup whether the host allows the
+# sandbox of Chromium. It keeps the accounts in /data. See decision D25.
 ENV NODE_ENV=production \
-  DATA_DIRECTORY=/data \
   PORT=3000
 WORKDIR /app
 COPY --from=production-dependencies /app/node_modules ./node_modules

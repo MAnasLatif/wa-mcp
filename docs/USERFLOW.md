@@ -7,7 +7,7 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 ## Start the server (implemented)
 
 1. The owner copies `.env.example` to `.env` and fills it in.
-2. The owner runs `pnpm build`, then `pnpm start`.
+2. The owner runs `docker compose up --detach --build`. The server runs only in its Docker image.
 3. The server starts, or lists every problem by variable name and ends with exit code 1.
 4. On `SIGTERM` or `SIGINT` it finishes the requests in progress and ends with exit code 0.
 

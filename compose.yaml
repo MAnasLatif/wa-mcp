@@ -9,8 +9,6 @@ services:
     build: .
     image: wa-mcp:local
     env_file: .env
-    environment:
-      DATA_DIRECTORY: /data
     ports:
       - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
     volumes:

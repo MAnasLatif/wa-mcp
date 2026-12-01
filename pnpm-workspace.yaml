@@ -8,7 +8,7 @@ minimumReleaseAge: 10080
 # No dependency may run an install script unless it is listed as true.
 allowBuilds:
   lefthook: false
-  # Downloads a browser. The server finds an installed Google Chrome or Chromium instead.
+  # Downloads a browser. The server uses the Chromium of its Docker image instead.
   puppeteer: false
 
 # whatsapp-web.js depends on older releases with known vulnerabilities.
