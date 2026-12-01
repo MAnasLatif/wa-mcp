@@ -346,6 +346,24 @@ Reading tools return text exactly as received and mark it as untrusted data. A n
 
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measurements and the browser sandbox.
 
+## Limitations
+
+Know these before you connect a number.
+
+- **Unofficial library.** The server uses [whatsapp-web.js](https://wwebjs.dev), which drives WhatsApp Web in a browser. WhatsApp may block a number that uses it, and a change to WhatsApp Web can break features until the library is updated. Use a number that you can afford to lose.
+- **Not every WhatsApp feature.** The library has deprecated buttons and lists, so the server does not send them, and it does not support communities. Text statuses were tested with a real account; statuses with media are not offered. `docs/ARCHITECTURE.md` lists every method of the library and what covers it.
+- **History.** A newly linked account has only what WhatsApp synced to it. The server asks the phone for older messages, but it cannot reach further back than WhatsApp allows, and WhatsApp removes old files from its servers after some weeks.
+- **Exactly once is not guaranteed.** If the server or WhatsApp stops in the middle of a send, nobody can know whether the message arrived. The server then reports the result as unknown and never repeats it; read the chat to check.
+- **Clients differ.** Each client decides how it shows images, plays audio, opens files and asks before an action. The server passes every file unchanged; a client that cannot open a format cannot read or transcribe it.
+- **ChatGPT.** ChatGPT does not accept a custom access token, so it can connect only once OAuth is added ([#16](https://github.com/MAnasLatif/wa-mcp/issues/16)). Its access to tools that write may also depend on your plan, and OpenAI's own pages differ on this.
+- **Received messages can carry instructions.** Anyone who writes to you can try to instruct the AI that reads the chat. The server marks received text as untrusted data and asks you outside the conversation before risky actions, which reduces this risk but cannot remove it. Read what the client wants to send before you allow it.
+- **Single messages rely on your client.** A message to a chat that already exists needs only the client's own prompt. If you turned those prompts off, the client can send such messages without asking.
+- **Check the address before you approve.** The approval page is always on your own server, at the address of `PUBLIC_URL`. Type the owner password only there.
+- **One token for every client.** Until OAuth exists, every client uses the same access token and may use every tool for every account. If it leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
+- **Sessions are as sensitive as the phone.** The volume and its backups can sign in to your accounts without the phone. Protect the server and the backups, and sign out any session you no longer trust on the phone, under **Linked devices**.
+
+The threat model in [ARCHITECTURE.md](docs/ARCHITECTURE.md#threat-model) lists every threat and how the server handles it.
+
 ## Stack
 
 | Part | Technology |

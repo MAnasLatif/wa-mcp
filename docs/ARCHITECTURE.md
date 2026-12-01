@@ -34,10 +34,10 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Account and reading tools implemented |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 63 tools |
 | Permissions and confirmation | The only place that decides whether an action may run | Confirmation implemented. Permissions for each client planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
-| WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting and reading |
+| WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Implemented |
 | Temporary pages | QR codes, pairing codes and approvals | Approval page implemented |
@@ -50,7 +50,7 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 
 ## HTTP endpoint
 
-`src/server` serves two paths. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 1 MiB.
+`src/server` serves four paths: `/health`, `/mcp`, and the pages `/media/` and `/approve/`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
 
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
@@ -112,6 +112,84 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 | Server to host | Sessions sit on the data volume, readable only by the server's user. The host protects the disk |
 | Account to account | Separate browser and profile folder |
 | Approval | Given by the owner outside the conversation, so that a client cannot grant it |
+
+## Threat model
+
+What an attacker wants is the WhatsApp accounts: to read their chats, to send in the owner's name, or to take over a session. The tables list, for each trust boundary, the threats, the protections and the tests that hold them. An open threat has an issue; an accepted one is explained in the README under Limitations.
+
+### Client to server
+
+The attacker has no token, or has stolen it.
+
+| Threat | Protection | Tests |
+|---|---|---|
+| Calls without the token, or with a guessed one | Every `/mcp` request needs `MCP_ACCESS_TOKEN`, at least 32 characters, compared as SHA-256 digests in constant time. The guide creates 256 random bits | `access.test.ts`, `http-server.test.ts` (wrong, empty and other schemes) |
+| A large body to exhaust memory before the token check | The token is checked first, and the connection closes without reading the body. Bodies are limited to 24 MiB | `http-server.test.ts` (401 without reading, 413) |
+| A web page in the owner's browser calls the server, also through DNS rebinding | Only the host and origin of `PUBLIC_URL` are accepted, and `localhost` only in development | `http-server.test.ts` (host and origin) |
+| The token is read on the network | HTTPS through Caddy or the tunnel. `PUBLIC_URL` must use `https` outside this computer | `configuration.test.ts` |
+| A stolen token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need the owner password. **Open:** tokens for each client, that expire and can be revoked, with permissions for each account and action (#16) | None yet |
+
+### A malicious or misled client
+
+A client holds the token. It may be compromised, or instructed by a received message.
+
+| Threat | Protection | Tests |
+|---|---|---|
+| Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need the owner password on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
+| Guessing the owner password | Five wrong passwords lock a request, and 20 in 15 minutes lock all requests. It is kept only as a scrypt hash, and must differ from the token | `approval-store.test.ts`, `configuration.test.ts` |
+| A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
+| Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
+| A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
+| Reading every chat | **Open:** reading is allowed to any client with the token, until permissions for each client exist (#16) | None yet |
+
+### WhatsApp to server
+
+The attacker sends a message or a file to a connected account.
+
+| Threat | Protection | Tests |
+|---|---|---|
+| A message with instructions for the AI | Every result with received text says that it is untrusted data. Risky actions need the owner. **Accepted:** this reduces the risk but cannot remove it (README, Limitations) | `read-tools.test.ts`, `detail-and-compose-tools.test.ts` (notice) |
+| A file that runs in the owner's browser | Media links always download, with `nosniff`, a sandboxing CSP, and HTML, SVG and unknown types sent as `application/octet-stream`. File names lose control characters, separators and leading dots | `media-response.test.ts`, `media-tools.test.ts` |
+| A received file that exploits Chromium | Chromium only loads WhatsApp Web, as the user `node`, in a container without capabilities. **Open:** Chromium runs without its own sandbox in Docker (#77) | `browser.test.ts` (detection) |
+| Text that breaks the approval page | Every value on the page is escaped, and the page runs no script | `approval-tools.test.ts` |
+| A huge chat or contact list that stops the server | Lists have pages of at most 100, every call into WhatsApp Web has 30 seconds, and a crashed tab closes only its own account | `read-tools.test.ts`, `web-port.test.ts`, `web-session.test.ts` |
+
+### Links and pages
+
+| Threat | Protection | Tests |
+|---|---|---|
+| Guessing a media or approval link | Tokens of 32 random bytes, valid for 15 or 10 minutes, never logged | `media-links.test.ts`, `approval-store.test.ts` |
+| A media link that reaches someone else | **Accepted:** anyone with the link can download the file for 15 minutes. The link goes only to the client that asked | `media-links.test.ts` (expiry) |
+| A form posted from another site | Approval posts must come from the public origin, with at most 4 KB, and the page cannot be framed | `approval-tools.test.ts` |
+| A sign-in page for the QR code | **Open:** QR codes are only returned to the client, until the temporary page with an unguessable link exists (#12) | `account-tools.test.ts` |
+
+### Server to host
+
+The attacker reaches the host, the volume or a backup.
+
+| Threat | Protection | Tests |
+|---|---|---|
+| Copying a session from the volume or a backup, which signs in without the phone | The volume belongs to the server's user, folders have mode 700 and files 600. **Accepted:** the host protects its disk and backups; the guide says to keep backups as private as a password, and the owner can sign any session out on the phone under Linked devices | `account-store.test.ts` (modes) |
+| Root on the host | **Accepted:** root can read the volume and the memory of the process. Use a host that only the owner can reach | None |
+| Escaping the container | The process runs as `node`, without capabilities, with `no-new-privileges`, behind `tini` | Manual: `docker inspect` of the Compose setup |
+| Two servers on one volume, which damages the sessions | A lock that is renewed every 5 seconds. A second server refuses to start | `volume-lock.test.ts`, `startup.test.ts` |
+| Tokens, passwords or messages in the logs | Logs hold identifiers, states and counts; configuration errors name only the variable | `logger.test.ts`, `http-server.test.ts`, `configuration.test.ts` |
+
+### Account to account
+
+| Threat | Protection | Tests |
+|---|---|---|
+| One account reads or sends through another | Each account has its own browser and profile folder, and tools reach WhatsApp only through `AccountManager.port(id)` | `account-manager.test.ts` |
+| One failing account stops the others | A failed session closes alone, and an unhandled rejection is logged instead of ending the process | `account-manager.test.ts`, `web-session.test.ts` |
+
+### Supply chain
+
+| Threat | Protection | Tests |
+|---|---|---|
+| A compromised dependency | Locked dependencies, `pnpm audit` in CI, and replacements for releases with known flaws (Dependencies) | CI |
+| A changed workflow action | Actions are pinned to commit SHAs, and every job starts without permissions | `actionlint` |
+| A changed image | Every image has an SBOM and signed build provenance, which `gh attestation verify` checks | Release workflow |
+| WhatsApp blocks the number | **Accepted:** the library is unofficial (README, Limitations) | None |
 
 ## Session storage
 
