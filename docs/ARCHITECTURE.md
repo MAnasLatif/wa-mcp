@@ -172,6 +172,191 @@ Tested with a real WhatsApp Business account, in its own chat:
 
 Groups and contacts follow D27: changing a group's settings, its picture or invite, joining, adding members, answering join requests, unblocking, saving a contact and the own profile are ordinary. Removing members, admin changes, leaving, blocking, creating a group with members and deleting a saved contact wait for the owner's approval. A tool that does both, such as `wa_manage_group_members`, is marked as destructive. With the real account, which is an admin of none of its six groups, every invite request got a clear refusal, and an invalid invite code was reported as such. Changes to groups, contacts and the profile were tested only with fakes, because they would reach other people.
 
+Channels, statuses and chat deletion follow D27 and D28: following, creating and changing a channel and accepting an admin invitation are ordinary; a status, a channel post, deleting a status or a chat, and inviting, removing or handing over channel admins wait for approval. A status and a channel post use the send journal, so an unknown result is never repeated. With the real account, a channel search found 19 channels and the posts of one were read with `wa_read_messages`. Customer notes failed inside the library: whatsapp-web.js 1.34.8 looks for a notes setting that current WhatsApp Web no longer has, so the tools say so. Posting, following, creating and deleting were tested only with fakes.
+
+### Every method of the library
+
+`src/whatsapp/library-coverage.ts` holds this list, and a test fails when the installed library has a method that it does not name, when it names a tool that does not exist, or when this table differs.
+
+| Method | Tool, or why there is none |
+|---|---|
+| `Client.inject` | Used by the server itself, not by a tool. |
+| `Client.initialize` | `wa_connect_account` |
+| `Client.requestPairingCode` | Pairing codes come with the sign-in page (#12). |
+| `Client.cancelPairingCode` | Pairing codes come with the sign-in page (#12). |
+| `Client.attachEventListeners` | Used by the server itself, not by a tool. |
+| `Client.initWebVersionCache` | Used by the server itself, not by a tool. |
+| `Client.destroy` | `wa_disconnect_account` |
+| `Client.logout` | `wa_remove_account` |
+| `Client.getWWebVersion` | Used by the server itself, not by a tool. |
+| `Client.setDeviceName` | WhatsApp names the linked device; the server does not rename it. |
+| `Client.sendSeen` | `wa_update_chat` |
+| `Client.sendMessage` | `wa_send_message` |
+| `Client.sendReaction` | `wa_react_to_message` |
+| `Client.sendChannelAdminInvite` | `wa_manage_channel` |
+| `Client.searchMessages` | `wa_search_messages` |
+| `Client.getChats` | `wa_list_chats` |
+| `Client.getChannels` | `wa_list_channels` |
+| `Client.getChatById` | `wa_get_chat` |
+| `Client.getChannelByInviteCode` | `wa_get_channel_by_invite` |
+| `Client.getContacts` | `wa_list_contacts` |
+| `Client.getContactById` | `wa_get_contact` |
+| `Client.getMessageById` | `wa_get_message_details` |
+| `Client.getPinnedMessages` | `wa_get_pinned_messages` |
+| `Client.getInviteInfo` | `wa_get_invite_info` |
+| `Client.acceptInvite` | `wa_join_group` |
+| `Client.acceptChannelAdminInvite` | `wa_manage_channel` |
+| `Client.revokeChannelAdminInvite` | `wa_manage_channel` |
+| `Client.demoteChannelAdmin` | `wa_manage_channel` |
+| `Client.acceptGroupV4Invite` | An invite sent as a message also has a link; join with wa_join_group. |
+| `Client.setStatus` | `wa_update_my_profile` |
+| `Client.setDisplayName` | `wa_update_my_profile` |
+| `Client.getState` | Used by the server itself, not by a tool. |
+| `Client.sendPresenceAvailable` | Typing and online state are not offered; WhatsApp Web keeps its own. |
+| `Client.sendPresenceUnavailable` | Typing and online state are not offered; WhatsApp Web keeps its own. |
+| `Client.archiveChat` | `wa_update_chat` |
+| `Client.unarchiveChat` | `wa_update_chat` |
+| `Client.pinChat` | `wa_update_chat` |
+| `Client.unpinChat` | `wa_update_chat` |
+| `Client.muteChat` | `wa_update_chat` |
+| `Client.unmuteChat` | `wa_update_chat` |
+| `Client.markChatUnread` | `wa_update_chat` |
+| `Client.getProfilePicUrl` | `wa_get_profile_picture` |
+| `Client.getCommonGroups` | `wa_get_common_groups` |
+| `Client.resetState` | Used by the server itself, not by a tool. |
+| `Client.isRegisteredUser` | `wa_find_number` |
+| `Client.getNumberId` | `wa_find_number` |
+| `Client.getFormattedNumber` | Formatting a phone number is left to the client. |
+| `Client.getCountryCode` | Formatting a phone number is left to the client. |
+| `Client.createGroup` | `wa_create_group` |
+| `Client.createChannel` | `wa_create_channel` |
+| `Client.subscribeToChannel` | `wa_follow_channel` |
+| `Client.unsubscribeFromChannel` | `wa_follow_channel` |
+| `Client.transferChannelOwnership` | `wa_manage_channel` |
+| `Client.searchChannels` | `wa_list_channels` |
+| `Client.deleteChannel` | `wa_manage_channel` |
+| `Client.getLabels` | `wa_list_labels` |
+| `Client.getBroadcasts` | `wa_list_status_updates` |
+| `Client.getBroadcastById` | `wa_list_status_updates` |
+| `Client.revokeStatusMessage` | `wa_delete_status` |
+| `Client.getLabelById` | `wa_list_labels` |
+| `Client.getChatLabels` | Use wa_list_labels with a label_id to see the chats of a label. |
+| `Client.getChatsByLabelId` | `wa_list_labels` |
+| `Client.getBlockedContacts` | `wa_list_blocked_contacts` |
+| `Client.setProfilePicture` | `wa_set_profile_picture` |
+| `Client.deleteProfilePicture` | `wa_set_profile_picture` |
+| `Client.addOrRemoveLabels` | `wa_set_chat_labels` |
+| `Client.getGroupMembershipRequests` | `wa_get_membership_requests` |
+| `Client.approveGroupMembershipRequests` | `wa_manage_group_members` |
+| `Client.rejectGroupMembershipRequests` | `wa_manage_group_members` |
+| `Client.setAutoDownloadAudio` | A setting of the WhatsApp Web session; the server keeps WhatsApp's defaults. |
+| `Client.setAutoDownloadDocuments` | A setting of the WhatsApp Web session; the server keeps WhatsApp's defaults. |
+| `Client.setAutoDownloadPhotos` | A setting of the WhatsApp Web session; the server keeps WhatsApp's defaults. |
+| `Client.setAutoDownloadVideos` | A setting of the WhatsApp Web session; the server keeps WhatsApp's defaults. |
+| `Client.setBackgroundSync` | A setting of the WhatsApp Web session; the server keeps WhatsApp's defaults. |
+| `Client.getContactDeviceCount` | The number of a contact's devices is not useful to a client. |
+| `Client.syncHistory` | `wa_read_messages` |
+| `Client.createCallLink` | Calls are out of scope (SRS section 4). |
+| `Client.sendResponseToScheduledEvent` | Scheduled events are not offered yet (#69). |
+| `Client.saveOrEditAddressbookContact` | `wa_save_contact` |
+| `Client.deleteAddressbookContact` | `wa_save_contact` |
+| `Client.getContactLidAndPhone` | Used by the server itself, not by a tool. |
+| `Client.addOrEditCustomerNote` | `wa_set_customer_note` |
+| `Client.getCustomerNote` | `wa_get_customer_note` |
+| `Client.getPollVotes` | `wa_get_message_details` |
+| `Message.reload` | Used by the server itself, not by a tool. |
+| `Message.getChat` | `wa_get_chat` |
+| `Message.getContact` | `wa_get_contact` |
+| `Message.getMentions` | Mentioned IDs are in the message text; read a contact with wa_get_contact. |
+| `Message.getGroupMentions` | Mentioned IDs are in the message text; read a contact with wa_get_contact. |
+| `Message.getQuotedMessage` | `wa_get_message_details` |
+| `Message.reply` | `wa_send_message` |
+| `Message.react` | `wa_react_to_message` |
+| `Message.acceptGroupV4Invite` | An invite sent as a message also has a link; join with wa_join_group. |
+| `Message.forward` | `wa_forward_message` |
+| `Message.downloadMedia` | `wa_get_media` |
+| `Message.downloadMediaStream` | `wa_get_media` |
+| `Message.delete` | `wa_delete_message` |
+| `Message.star` | `wa_star_message` |
+| `Message.unstar` | `wa_star_message` |
+| `Message.pin` | `wa_pin_message` |
+| `Message.unpin` | `wa_pin_message` |
+| `Message.getInfo` | `wa_get_message_details` |
+| `Message.getOrder` | Orders and payments are not offered; WhatsApp Web shows them only to some business accounts. |
+| `Message.getPayment` | Orders and payments are not offered; WhatsApp Web shows them only to some business accounts. |
+| `Message.getReactions` | `wa_get_message_details` |
+| `Message.edit` | `wa_edit_message` |
+| `Message.editScheduledEvent` | Scheduled events are not offered yet (#69). |
+| `Message.getPollVotes` | `wa_get_message_details` |
+| `Message.vote` | `wa_vote_poll` |
+| `Chat.sendMessage` | `wa_send_message` |
+| `Chat.sendSeen` | `wa_update_chat` |
+| `Chat.clearMessages` | `wa_delete_chat` |
+| `Chat.delete` | `wa_delete_chat` |
+| `Chat.archive` | `wa_update_chat` |
+| `Chat.unarchive` | `wa_update_chat` |
+| `Chat.pin` | `wa_update_chat` |
+| `Chat.unpin` | `wa_update_chat` |
+| `Chat.mute` | `wa_update_chat` |
+| `Chat.unmute` | `wa_update_chat` |
+| `Chat.markUnread` | `wa_update_chat` |
+| `Chat.fetchMessages` | `wa_read_messages` |
+| `Chat.sendStateTyping` | Typing and online state are not offered; WhatsApp Web keeps its own. |
+| `Chat.sendStateRecording` | Typing and online state are not offered; WhatsApp Web keeps its own. |
+| `Chat.clearState` | Typing and online state are not offered; WhatsApp Web keeps its own. |
+| `Chat.getContact` | `wa_get_contact` |
+| `Chat.getLabels` | Use wa_list_labels with a label_id to see the chats of a label. |
+| `Chat.changeLabels` | `wa_set_chat_labels` |
+| `Chat.getPinnedMessages` | `wa_get_pinned_messages` |
+| `Chat.syncHistory` | `wa_read_messages` |
+| `Chat.addOrEditCustomerNote` | `wa_set_customer_note` |
+| `Chat.getCustomerNote` | `wa_get_customer_note` |
+| `GroupChat.addParticipants` | `wa_manage_group_members` |
+| `GroupChat.removeParticipants` | `wa_manage_group_members` |
+| `GroupChat.promoteParticipants` | `wa_manage_group_members` |
+| `GroupChat.demoteParticipants` | `wa_manage_group_members` |
+| `GroupChat.setSubject` | `wa_update_group` |
+| `GroupChat.setDescription` | `wa_update_group` |
+| `GroupChat.setAddMembersAdminsOnly` | `wa_update_group` |
+| `GroupChat.setMessagesAdminsOnly` | `wa_update_group` |
+| `GroupChat.setInfoAdminsOnly` | `wa_update_group` |
+| `GroupChat.deletePicture` | `wa_set_profile_picture` |
+| `GroupChat.setPicture` | `wa_set_profile_picture` |
+| `GroupChat.getInviteCode` | `wa_get_group_invite` |
+| `GroupChat.revokeInvite` | `wa_update_group` |
+| `GroupChat.getGroupMembershipRequests` | `wa_get_membership_requests` |
+| `GroupChat.approveGroupMembershipRequests` | `wa_manage_group_members` |
+| `GroupChat.rejectGroupMembershipRequests` | `wa_manage_group_members` |
+| `GroupChat.leave` | `wa_leave_group` |
+| `Channel.getSubscribers` | The followers of a channel are personal data that only its admins see; not offered. |
+| `Channel.setSubject` | `wa_update_channel` |
+| `Channel.setDescription` | `wa_update_channel` |
+| `Channel.setProfilePicture` | Not offered yet (#69). |
+| `Channel.setReactionSetting` | Not offered yet (#69). |
+| `Channel.mute` | `wa_update_chat` |
+| `Channel.unmute` | `wa_update_chat` |
+| `Channel.sendMessage` | `wa_post_to_channel` |
+| `Channel.sendSeen` | `wa_update_chat` |
+| `Channel.sendChannelAdminInvite` | `wa_manage_channel` |
+| `Channel.acceptChannelAdminInvite` | `wa_manage_channel` |
+| `Channel.revokeChannelAdminInvite` | `wa_manage_channel` |
+| `Channel.demoteChannelAdmin` | `wa_manage_channel` |
+| `Channel.transferChannelOwnership` | `wa_manage_channel` |
+| `Channel.fetchMessages` | `wa_read_messages` |
+| `Channel.deleteChannel` | `wa_manage_channel` |
+| `Contact.getProfilePicUrl` | `wa_get_profile_picture` |
+| `Contact.getFormattedNumber` | Formatting a phone number is left to the client. |
+| `Contact.getCountryCode` | Formatting a phone number is left to the client. |
+| `Contact.getChat` | `wa_get_chat` |
+| `Contact.block` | `wa_block_contact` |
+| `Contact.unblock` | `wa_block_contact` |
+| `Contact.getAbout` | `wa_get_contact` |
+| `Contact.getCommonGroups` | `wa_get_common_groups` |
+| `Contact.getBroadcast` | `wa_list_status_updates` |
+| `Broadcast.getChat` | `wa_list_status_updates` |
+| `Broadcast.getContact` | `wa_get_contact` |
+| `ClientInfo.getBatteryStatus` | Not available with multi-device WhatsApp. |
+
 ## Approval outside the conversation
 
 Deleting, a new recipient and several recipients need the owner's approval outside the conversation (section 8 and D27). The tool only stores the action and returns a link; the owner decides on a page that no client can use alone (decision D30).

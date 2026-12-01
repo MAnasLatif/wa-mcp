@@ -119,6 +119,20 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_block_contact` | Unblocks at once; blocking needs approval |
 | `wa_update_my_profile` | Changes the account's name or about text |
 | `wa_save_contact` | Saves a number in the address book; deleting needs approval |
+| `wa_list_channels` | Lists followed channels, or searches all channels |
+| `wa_get_channel_by_invite` | Says which channel a link leads to |
+| `wa_follow_channel` | Follows or stops following a channel |
+| `wa_create_channel` | Creates a channel |
+| `wa_update_channel` | Changes a channel's name or description |
+| `wa_manage_channel` | Accepts an admin invitation; admin changes, handing over and deleting need approval |
+| `wa_post_status` | Asks the owner to approve a text status |
+| `wa_post_to_channel` | Asks the owner to approve a channel post |
+| `wa_delete_status` | Asks the owner to approve deleting a status |
+| `wa_delete_chat` | Asks the owner to approve deleting or clearing a chat |
+| `wa_get_customer_note` | Reads a WhatsApp Business customer note |
+| `wa_set_customer_note` | Writes a WhatsApp Business customer note |
+
+`docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
 
 Deleting, writing to a new number and writing to several chats need your approval outside the conversation. Set `OWNER_PASSWORD` in `.env`. The client then gives you a link; on that page you see exactly what will happen and approve it with your password, which no client knows. The action runs once, and the link expires after 10 minutes.
 
