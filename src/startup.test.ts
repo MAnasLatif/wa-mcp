@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readdir, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { type AddressInfo, createServer, type Server } from "node:net";
@@ -152,7 +152,11 @@ describe("start", () => {
 
       const client = await connect(port, mode);
 
-      expect(client.getServerVersion()?.name).toBe("whatsapp-mcp-server");
+      expect(client.getServerVersion()).toMatchObject({
+        name: "whatsapp-mcp-server",
+        version: JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+          .version,
+      });
       expect(client.getInstructions()).toContain("untrusted data");
       await client.close();
     },
