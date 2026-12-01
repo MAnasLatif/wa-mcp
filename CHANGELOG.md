@@ -8,8 +8,14 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 - A guide to run the server behind an existing nginx, and which headers it reads
 
+### Changed
+
+- The owner password may have 4 to 200 characters, instead of 12 to 200. 12 or more are still recommended
+- After five wrong owner passwords, every page refuses all of them for 15 minutes, then twice as long each time, up to a day, instead of 15 minutes after 20
+
 ### Fixed
 
+- An owner password that broke a rule stopped the server again and again, with every account and client. Now approvals and OAuth are off, the log says why, and the server keeps running (#94)
 - With an empty `PORT`, as the guide had it, the container never became healthy and Caddy never started. 0.1.0 and 0.2.0 are affected; `PORT=3000` in `.env` avoids it (#92)
 
 ## [0.2.0] - 2026-12-01

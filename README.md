@@ -154,7 +154,7 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 | `NODE_ENV` | `production` | Runs the server for a public address |
 | `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
 | `MCP_ACCESS_TOKEN` | The access token | For clients that cannot use OAuth. Anyone who has it can read and send your messages |
-| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, those actions are refused and OAuth is off |
+| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. 4 to 200 characters; 12 or more is far safer. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, or with one that breaks the rules, those actions are refused and OAuth is off, and the server keeps running |
 | `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.0`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
 | `PORT` | `3000`, or another free port | The port inside the machine. With 0.2.0 and older, set it: left empty, the container never becomes healthy and Caddy never starts ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)). Later versions take empty as 3000 |
@@ -335,11 +335,12 @@ First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the
 | Problem | Cause and fix |
 |---|---|
 | `https://wa.example.com` gives a certificate or connection error | The `A` record does not point at the server yet, or ports 80 and 443 are closed. `docker compose logs caddy` says why the certificate failed. With Cloudflare, the record must be **DNS only** |
-| `wa-mcp` restarts, and its log says `Invalid configuration` | The log names the setting. `PUBLIC_URL` must start with `https://` and have no path, the token needs at least 32 characters, and the owner password at least 12. Fix `.env`, then `docker compose up --detach` |
+| `wa-mcp` restarts, and its log says `Invalid configuration` | The log names the setting. `PUBLIC_URL` must start with `https://` and have no path, and the token needs at least 32 characters. Fix `.env`, then `docker compose up --detach` |
+| Approvals and OAuth are off, and the log says `owner_password_not_used` | The owner password needs 4 to 200 characters and must differ from the token; the log names which rule. 0.2.0 and older stop instead, need 12 characters, and nginx then answers `502`. Fix `.env`, then `docker compose up --detach` |
 | The client gets `401` | With the access token: it is wrong, or the header misses the word `Bearer ` before it. With OAuth: the client was disconnected, so connect it again |
 | The client offers no sign-in, or OAuth answers `404` | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
 | The client cannot register | It may use only a published identity. Choose **Register automatically** where the client asks |
-| The consent page says too many wrong passwords | Wait 15 minutes. Approvals are counted apart and still work |
+| A page says too many wrong passwords | Wait until the time on the page, or restart the server to end the wait at once. The consent page and the approvals count apart |
 | A tool is missing | The owner did not allow it for this client. Connect the client again and choose more |
 | Caddy cannot start, and Docker says `port is already allocated` | Something else uses port 80 or 443. After an update from 0.1, run `docker compose up --detach --remove-orphans` |
 | The client gets `403` | The client uses another address than `PUBLIC_URL`, or a proxy does not pass the `Host` header on |

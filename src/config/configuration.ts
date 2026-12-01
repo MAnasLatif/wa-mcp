@@ -50,9 +50,31 @@ const environmentSchema = z.object({
   MCP_ACCESS_TOKEN: z
     .string()
     .regex(/^[A-Za-z0-9._~+/-]{32,256}=*$/, "must be 32 to 256 characters of a bearer token"),
-  // Only the owner knows it, so no client can approve an action on the owner's behalf.
-  OWNER_PASSWORD: z.string().min(12, "must have at least 12 characters").max(200).optional(),
+  // Only the owner knows it, so no client can approve an action on the owner's behalf. It is
+  // optional, so one that cannot be used is reported and left out instead of stopping the server.
+  OWNER_PASSWORD: z.string().optional(),
 });
+
+export const OWNER_PASSWORD_MIN = 4;
+export const OWNER_PASSWORD_MAX = 200;
+
+/** From this length on, a password is not worth guessing even without a limit for tries. */
+export const OWNER_PASSWORD_RECOMMENDED = 12;
+
+export type OwnerPasswordProblem = "too_short" | "too_long" | "same_as_access_token";
+
+function ownerPasswordProblem(password: string, token: string): OwnerPasswordProblem | undefined {
+  // Counts what a person sees as characters, and not their UTF-16 units.
+  const length = [...password.normalize("NFC")].length;
+  if (length < OWNER_PASSWORD_MIN) {
+    return "too_short";
+  }
+  if (length > OWNER_PASSWORD_MAX) {
+    return "too_long";
+  }
+  // Clients know the token, so a password equal to it would let them approve.
+  return password === token ? "same_as_access_token" : undefined;
+}
 
 type ParsedEnvironment = z.output<typeof environmentSchema>;
 type VariableName = keyof ParsedEnvironment;
@@ -66,6 +88,8 @@ export interface Configuration {
   readonly accessToken: string;
   /** Approves actions outside the conversation. Without it, such actions are refused. */
   readonly ownerPassword: string | undefined;
+  /** Why a password that was set is not used. It names a rule, and never the password. */
+  readonly ownerPasswordProblem?: OwnerPasswordProblem;
 }
 
 /** Lists what is wrong by variable name only, so that it is safe to print and log. */
@@ -110,10 +134,9 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
   }
 
   const parsed = result.data;
-  // Clients know the token, so a password equal to it would let them approve.
-  if (parsed.OWNER_PASSWORD !== undefined && parsed.OWNER_PASSWORD === parsed.MCP_ACCESS_TOKEN) {
-    throw new ConfigurationError(["OWNER_PASSWORD must differ from MCP_ACCESS_TOKEN"]);
-  }
+  const password = parsed.OWNER_PASSWORD;
+  const problem =
+    password === undefined ? undefined : ownerPasswordProblem(password, parsed.MCP_ACCESS_TOKEN);
   if (parsed.NODE_ENV === "production" && parsed.PUBLIC_URL.protocol !== "https:") {
     throw new ConfigurationError(["PUBLIC_URL must use https in production"]);
   }
@@ -123,6 +146,7 @@ export function loadConfiguration(source: NodeJS.ProcessEnv): Configuration {
     port: parsed.PORT,
     publicUrl: parsed.PUBLIC_URL,
     accessToken: parsed.MCP_ACCESS_TOKEN,
-    ownerPassword: parsed.OWNER_PASSWORD,
+    ownerPassword: problem === undefined ? password : undefined,
+    ...(problem === undefined ? {} : { ownerPasswordProblem: problem }),
   };
 }

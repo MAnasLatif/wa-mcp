@@ -131,7 +131,7 @@ The attacker has no token, or has stolen it.
 | A stolen static token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need the owner password. **Accepted:** clients that can use OAuth should (README, Limitations) | `access.test.ts` |
 | A code or a decision sent to a false client | Redirect addresses match exactly what the client registered, and an unknown one never gets a redirect. Codes need PKCE with S256, last a minute and work once. Answers name this server, and other resources are refused | `oauth-route.test.ts` |
 | A client with a misleading name | Anyone can register a client. **Accepted:** the consent page says that the client chose its name, and shows where the browser goes next. Nothing is allowed without the owner password | `oauth-route.test.ts` |
-| Guessing the owner password on the consent page, or locking the owner out with it | Five tries for each request and 20 in 15 minutes. They are counted apart from approvals, so a stranger can block connecting clients for a while, but not approvals | `oauth-route.test.ts` |
+| Guessing the owner password on the consent page, or locking the owner out with it | Five tries for each request. After five wrong passwords all are refused for 15 minutes, and each further time twice as long, up to a day, so all 10,000 passwords of four digits take more than five years. A right password does not end the wait. They are counted apart from approvals, so a stranger can block connecting clients for a while, but not approvals | `oauth-route.test.ts` |
 | Filling the volume or the memory with registrations | 30 registrations an hour, 100 clients, and bodies of at most 16 KB. Only clients that the owner never approved make room | `oauth-route.test.ts`, `oauth-store.test.ts` |
 
 ### A malicious or misled client
@@ -141,7 +141,7 @@ A client holds the token. It may be compromised, or instructed by a received mes
 | Threat | Protection | Tests |
 |---|---|---|
 | Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need the owner password on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
-| Guessing the owner password | Five wrong passwords lock a request, and 20 in 15 minutes lock all requests. It is kept only as a scrypt hash, and must differ from the token | `approval-store.test.ts`, `configuration.test.ts` |
+| Guessing the owner password | Five wrong passwords lock a request and all requests, for 15 minutes, then twice as long each time, up to a day. It is kept only as a scrypt hash. A password of 4 to 200 characters is used; one that breaks a rule, or equals the token, switches approvals and OAuth off, and the server keeps running | `approval-store.test.ts`, `configuration.test.ts` |
 | A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
 | Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
 | A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
@@ -519,7 +519,7 @@ sequenceDiagram
 
 - `OWNER_PASSWORD` is optional. Without it, these tools refuse. It must differ from `MCP_ACCESS_TOKEN`, which clients know. The server keeps only a scrypt hash with a random salt, and compares in constant time.
 - A request names a public ID for the client and a secret token of 32 random bytes for the page. It runs the action that was stored when the client asked, so the client cannot change it afterwards. It runs at most once: the state changes before the action starts.
-- A request expires after 10 minutes. Five wrong passwords lock it, and 20 wrong passwords in 15 minutes lock every approval for the rest of that time. At most 200 requests are kept, in memory, so a restart forgets them.
+- A request expires after 10 minutes. Five wrong passwords lock it, and also every approval, for 15 minutes, then twice as long each time, up to a day. Wrong passwords are forgotten after a week without one, and a restart ends a wait. At most 200 requests are kept, in memory, so a restart forgets them.
 - The page has no script, a CSP of `default-src 'none'`, no framing, and forms only to itself. Every value is escaped. Posts must come from the public origin, and a form larger than 4 KB is refused.
 - An approved send uses the same journal as ordinary sends, so an unknown result is reported and never repeated. Messages to several chats are sent one after another, and each gets its own result.
 - A failed action shows only messages that were written for the caller.
