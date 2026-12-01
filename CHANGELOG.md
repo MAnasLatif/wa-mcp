@@ -14,6 +14,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - A README section on limitations, and a threat model in ARCHITECTURE
 - A sign-in page at a link that expires, which shows the current QR code or pairing code and the result
 - `wa_request_pairing_code`, to link a phone by typing a code instead of scanning
+- `chromium-seccomp.json`, so that Chromium runs with its own sandbox in Docker; every release carries it
 
 ### Changed
 
