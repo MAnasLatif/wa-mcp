@@ -79,6 +79,15 @@ function reader(overrides: Partial<WebReader> = {}): WebReader {
     getNumberId: vi.fn(async () => id("923001234567@c.us")),
     getMessageById: vi.fn(async () => null),
     sendMessage: vi.fn(async () => webMessage({ fromMe: true })),
+    getProfilePicUrl: vi.fn(async () => "https://pps.whatsapp.net/p.jpg"),
+    getBroadcasts: vi.fn(async () => [
+      { id: id("1@c.us"), unreadCount: 2, msgs: [webMessage()] },
+      { id: id("2@c.us") },
+    ]),
+    getLabels: vi.fn(async () => [{ id: "5", name: "Customers", hexColor: "#ff0000" }]),
+    getChatsByLabelId: vi.fn(async () => [webChat()]),
+    getBlockedContacts: vi.fn(async () => [webContact({ isBlocked: true })]),
+    getCommonGroups: vi.fn(async () => [id("120@g.us")]),
     ...overrides,
   };
 }
@@ -609,6 +618,200 @@ describe("WebPort", () => {
     const port = new WebPort(reader());
 
     await expect(port.updateChat("111@c.us", { archived: true })).rejects.toThrow("cannot change");
+  });
+  it("returns the details of a message: reactions, receipts, poll votes and the quoted one", async () => {
+    const poll = webMessage({
+      fromMe: true,
+      type: "poll_creation",
+      pollName: "Lunch?",
+      hasQuotedMsg: true,
+      getReactions: async () => [
+        { id: "👍", senders: [{ senderId: "1@c.us" }, { senderId: "2@c.us" }] },
+      ],
+      getInfo: async () => ({
+        delivery: [{ id: id("1@c.us") }],
+        read: [{ id: id("2@c.us") }],
+        played: [],
+      }),
+      getPollVotes: async () => [{ voter: "1@c.us", selectedOptions: [{ name: "Yes" }] }],
+      getQuotedMessage: async () => webMessage({ id: id("false_1@c.us_Q"), body: "Original" }),
+    });
+    const port = new WebPort(reader({ getMessageById: async () => poll }));
+
+    expect(await port.getMessageDetails("m")).toMatchObject({
+      reactions: [{ emoji: "👍", senders: ["1@c.us", "2@c.us"] }],
+      receipts: { delivered: ["1@c.us"], read: ["2@c.us"], played: [] },
+      pollVotes: [{ voter: "1@c.us", options: ["Yes"] }],
+      quoted: { id: "false_1@c.us_Q", body: "Original" },
+    });
+  });
+
+  it("reads a message whose reactions the library returns as nothing", async () => {
+    const port = new WebPort(
+      reader({
+        getMessageById: async () => webMessage({ getReactions: async () => undefined as never }),
+      }),
+    );
+
+    expect((await port.getMessageDetails("m")).reactions).toEqual([]);
+  });
+
+  it("gives a received message without the library's extras no receipts", async () => {
+    const port = new WebPort(
+      reader({ getMessageById: async () => webMessage({ hasQuotedMsg: true }) }),
+    );
+
+    expect(await port.getMessageDetails("m")).toEqual({
+      message: expect.objectContaining({ body: "Hello" }),
+      reactions: [],
+      receipts: null,
+    });
+  });
+
+  it("leaves out a quoted message that WhatsApp Web no longer has, and missing receipts", async () => {
+    const port = new WebPort(
+      reader({
+        getMessageById: async () =>
+          webMessage({
+            fromMe: true,
+            hasQuotedMsg: true,
+            getQuotedMessage: async () => null,
+            getInfo: async () => ({ delivery: [], read: [], played: undefined as never }),
+          }),
+      }),
+    );
+
+    const details = await port.getMessageDetails("m");
+    expect(details).not.toHaveProperty("quoted");
+    expect(details.receipts).toEqual({ delivered: [], read: [], played: [] });
+  });
+
+  it("reads profile pictures, pins, statuses, labels, blocked contacts and common groups", async () => {
+    const port = new WebPort(reader());
+
+    expect(await port.getProfilePictureUrl("1@c.us")).toBe("https://pps.whatsapp.net/p.jpg");
+    await expect(port.getPinnedMessages("1@c.us")).rejects.toThrow("cannot read the pins of");
+    const pinnedChat = new WebPort(
+      reader({
+        getChatById: async () => webChat({ getPinnedMessages: async () => [webMessage()] }),
+      }),
+    );
+    expect(await pinnedChat.getPinnedMessages("1@c.us")).toHaveLength(1);
+    expect(await port.listStatusUpdates()).toEqual([
+      { contactId: "1@c.us", unread: 2, messages: [expect.objectContaining({ body: "Hello" })] },
+      { contactId: "2@c.us", unread: 0, messages: [] },
+    ]);
+    expect(await port.listLabels()).toEqual([{ id: "5", name: "Customers", color: "#ff0000" }]);
+    expect(await port.listChatsWithLabel("5")).toHaveLength(1);
+    expect(await port.listBlockedContacts()).toEqual([
+      expect.objectContaining({ isBlocked: true }),
+    ]);
+    expect(await port.getCommonGroups("1@c.us")).toEqual(["120@g.us"]);
+  });
+
+  it("returns no picture when there is none or it is private, but reports a timeout", async () => {
+    expect(
+      await new WebPort(reader({ getProfilePicUrl: async () => undefined })).getProfilePictureUrl(
+        "1@c.us",
+      ),
+    ).toBeNull();
+    expect(
+      await new WebPort(
+        reader({ getProfilePicUrl: async () => Promise.reject(new Error("401")) }),
+      ).getProfilePictureUrl("1@c.us"),
+    ).toBeNull();
+    await expect(
+      new WebPort(
+        reader({ getProfilePicUrl: () => new Promise(() => undefined) }),
+        20,
+      ).getProfilePictureUrl("1@c.us"),
+    ).rejects.toThrow("did not answer in time");
+  });
+
+  it("sends a poll, a location and contact cards with the library's own objects", async () => {
+    const sendMessage = vi.fn(async () => webMessage({ fromMe: true }));
+    const contactObject = webContact();
+    const port = new WebPort(reader({ sendMessage, getContactById: async () => contactObject }));
+
+    await port.send({
+      chatId: "1@c.us",
+      poll: { question: "Lunch?", options: ["Yes", "No"], allowMultiple: true },
+    });
+    await port.send({
+      chatId: "1@c.us",
+      location: { latitude: 24.86, longitude: 67.0, name: "Office", address: "Karachi" },
+    });
+    await port.send({ chatId: "1@c.us", location: { latitude: 1, longitude: 2 } });
+    await port.send({ chatId: "1@c.us", contactIds: ["1@c.us"] });
+
+    const contents = sendMessage.mock.calls.map((call) => (call as unknown[])[1]);
+    expect(contents[0]).toMatchObject({
+      pollName: "Lunch?",
+      options: { allowMultipleAnswers: true },
+    });
+    expect(
+      (contents[0] as { pollOptions: { name: string }[] }).pollOptions.map((option) => option.name),
+    ).toEqual(["Yes", "No"]);
+    expect(contents[1]).toMatchObject({
+      latitude: 24.86,
+      longitude: 67,
+      name: "Office",
+      address: "Karachi",
+    });
+    expect(contents[2]).toMatchObject({ latitude: 1, longitude: 2 });
+    expect(contents[3]).toEqual([contactObject]);
+  });
+
+  it("votes only in polls, pins for a time, unpins, and explains a refused pin", async () => {
+    const calls: string[] = [];
+    const poll = webMessage({
+      type: "poll_creation",
+      vote(this: WebMessage, options: string[]) {
+        calls.push(`vote ${options.join(",")}`);
+        return Promise.resolve();
+      },
+      pin(this: WebMessage, duration: number) {
+        calls.push(`pin ${duration}`);
+        return Promise.resolve(true);
+      },
+      unpin(this: WebMessage) {
+        calls.push("unpin");
+        return Promise.resolve(true);
+      },
+    });
+    const port = new WebPort(reader({ getMessageById: async () => poll }));
+
+    await port.votePoll("m", ["Yes"]);
+    await port.pinMessage("m", 86_400);
+    await port.pinMessage("m", null);
+    expect(calls).toEqual(["vote Yes", "pin 86400", "unpin"]);
+
+    const plain = new WebPort(
+      reader({ getMessageById: async () => webMessage({ pin: async () => false }) }),
+    );
+    await expect(plain.votePoll("m", ["Yes"])).rejects.toThrow("not a poll");
+    await expect(plain.pinMessage("m", 60)).rejects.toThrow("only admins can pin");
+    const broken = new WebPort(
+      reader({
+        getMessageById: async () =>
+          webMessage({ pin: async () => Promise.reject(new TypeError("reading 'id'")) }),
+      }),
+    );
+    await expect(broken.pinMessage("m", 60)).rejects.toThrow(
+      "cannot pin in the account's own chat",
+    );
+  });
+
+  it("replaces the labels of a chat", async () => {
+    const changeLabels = vi.fn(async function (this: WebChat) {
+      return undefined;
+    });
+    const port = new WebPort(reader({ getChatById: async () => webChat({ changeLabels }) }));
+
+    await port.setChatLabels("1@c.us", ["5", "6"]);
+
+    expect(changeLabels).toHaveBeenCalledWith(["5", "6"]);
+    await expect(new WebPort(reader()).setChatLabels("1@c.us", [])).rejects.toThrow("cannot label");
   });
 });
 

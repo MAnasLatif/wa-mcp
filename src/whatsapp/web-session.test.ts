@@ -38,6 +38,12 @@ class FakeClient extends EventEmitter {
   readonly getNumberId = vi.fn(async () => null);
   readonly getMessageById = vi.fn(async () => null);
   readonly sendMessage = vi.fn();
+  readonly getProfilePicUrl = vi.fn();
+  readonly getBroadcasts = vi.fn();
+  readonly getLabels = vi.fn();
+  readonly getChatsByLabelId = vi.fn();
+  readonly getBlockedContacts = vi.fn();
+  readonly getCommonGroups = vi.fn();
 }
 
 function create(client = new FakeClient()) {

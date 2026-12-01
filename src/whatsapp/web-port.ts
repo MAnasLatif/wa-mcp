@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import whatsapp from "whatsapp-web.js";
+import whatsapp, { type Contact } from "whatsapp-web.js";
 import { AccountError, NotFoundError, UnknownResultError } from "../accounts/errors.js";
 import type {
   ChatChanges,
@@ -7,10 +7,13 @@ import type {
   ChatSummary,
   ContactDetails,
   ContactView,
+  LabelView,
   MediaFile,
+  MessageDetails,
   MessageView,
   SendRequest,
   SentMessage,
+  StatusUpdate,
   WhatsAppPort,
 } from "../accounts/whatsapp-port.js";
 
@@ -44,6 +47,27 @@ export interface WebMessage {
   readonly pollOptions?: ReadonlyArray<string | { readonly name: string }>;
   downloadMediaStream?(options: { chunkSize: number }): Promise<WebMediaStream | undefined>;
   react?(reaction: string): Promise<void>;
+  getReactions?(): Promise<
+    ReadonlyArray<{
+      readonly id: string;
+      readonly senders: ReadonlyArray<{ readonly senderId: string }>;
+    }>
+  >;
+  getInfo?(): Promise<{
+    readonly delivery: ReadonlyArray<{ readonly id: WebId }>;
+    readonly read: ReadonlyArray<{ readonly id: WebId }>;
+    readonly played: ReadonlyArray<{ readonly id: WebId }>;
+  } | null>;
+  getPollVotes?(): Promise<
+    ReadonlyArray<{
+      readonly voter: string;
+      readonly selectedOptions: ReadonlyArray<{ readonly name: string }>;
+    }>
+  >;
+  getQuotedMessage?(): Promise<WebMessage | null | undefined>;
+  vote?(selectedOptions: string[]): Promise<void>;
+  pin?(duration: number): Promise<boolean>;
+  unpin?(): Promise<boolean>;
   delete?(everyone?: boolean): Promise<void>;
   edit?(content: string): Promise<unknown>;
   forward?(chatId: string): Promise<void>;
@@ -84,6 +108,8 @@ export interface WebChat {
   unmute?(): Promise<unknown>;
   sendSeen?(): Promise<boolean>;
   markUnread?(): Promise<void>;
+  changeLabels?(labelIds: string[]): Promise<void>;
+  getPinnedMessages?(): Promise<readonly WebMessage[]>;
   /** Asks the phone to send older messages of this chat. */
   syncHistory?(): Promise<boolean>;
 }
@@ -130,12 +156,30 @@ export interface WebReader {
   getContactById(contactId: string): Promise<WebContact>;
   getNumberId(phoneNumber: string): Promise<WebId | null>;
   getMessageById(messageId: string): Promise<WebMessage | null | undefined>;
-  sendMessage(
-    chatId: string,
-    content: string | InstanceType<typeof whatsapp.MessageMedia>,
-    options: WebSendOptions,
-  ): Promise<WebMessage>;
+  sendMessage(chatId: string, content: WebContent, options: WebSendOptions): Promise<WebMessage>;
+  getProfilePicUrl(id: string): Promise<string | undefined>;
+  getBroadcasts(): Promise<
+    ReadonlyArray<{
+      readonly id: WebId;
+      readonly unreadCount?: number;
+      readonly msgs?: readonly WebMessage[];
+    }>
+  >;
+  getLabels(): Promise<
+    ReadonlyArray<{ readonly id: string; readonly name: string; readonly hexColor: string }>
+  >;
+  getChatsByLabelId(labelId: string): Promise<readonly WebChat[]>;
+  getBlockedContacts(): Promise<readonly WebContact[]>;
+  getCommonGroups(contactId: string): Promise<readonly WebId[]>;
 }
+
+/** What whatsapp-web.js sends: a text, a file, a poll, a location or contact cards. */
+export type WebContent =
+  | string
+  | InstanceType<typeof whatsapp.MessageMedia>
+  | InstanceType<typeof whatsapp.Poll>
+  | InstanceType<typeof whatsapp.Location>
+  | Contact[];
 
 export interface WebSendOptions {
   caption?: string;
@@ -287,9 +331,26 @@ export class WebPort implements WhatsAppPort {
       waitUntilMsgSent: true,
       ...(request.replyTo === undefined ? {} : { quotedMessageId: request.replyTo }),
     };
-    let content: string | InstanceType<typeof whatsapp.MessageMedia>;
-    const { file } = request;
-    if (file === undefined) {
+    let content: WebContent;
+    const { file, poll, location, contactIds } = request;
+    if (poll !== undefined) {
+      content = new whatsapp.Poll(poll.question, [...poll.options], {
+        allowMultipleAnswers: poll.allowMultiple,
+        messageSecret: undefined,
+      });
+    } else if (location !== undefined) {
+      content = new whatsapp.Location(location.latitude, location.longitude, {
+        ...(location.name === undefined ? {} : { name: location.name }),
+        ...(location.address === undefined ? {} : { address: location.address }),
+      });
+    } else if (contactIds !== undefined) {
+      const contacts: Contact[] = [];
+      for (const id of contactIds) {
+        // getContactById returns the library's own Contact; the port reads it as WebContact.
+        contacts.push((await this.#within(this.#client.getContactById(id))) as unknown as Contact);
+      }
+      content = contacts;
+    } else if (file === undefined) {
       content = request.text ?? "";
     } else {
       content = new whatsapp.MessageMedia(
@@ -373,6 +434,131 @@ export class WebPort implements WhatsAppPort {
       }
     }
     return this.getChat(chatId);
+  }
+
+  async getMessageDetails(messageId: string): Promise<MessageDetails> {
+    const message = await this.#message(messageId);
+    // whatsapp-web.js returns nothing instead of an empty list for a message without reactions.
+    const reactions = (
+      (await this.#within(message.getReactions?.() ?? Promise.resolve([]))) ?? []
+    ).map((reaction) => ({
+      emoji: reaction.id,
+      senders: reaction.senders.map((sender) => sender.senderId),
+    }));
+    const info = message.fromMe
+      ? await this.#within(message.getInfo?.() ?? Promise.resolve(null))
+      : null;
+    const ids = (entries: ReadonlyArray<{ readonly id: WebId }> | undefined) =>
+      (entries ?? []).map((entry) => entry.id._serialized);
+    const details: MessageDetails = {
+      message: toMessageView(message),
+      reactions,
+      receipts:
+        info === null
+          ? null
+          : { delivered: ids(info.delivery), read: ids(info.read), played: ids(info.played) },
+    };
+    const extras: { -readonly [K in "pollVotes" | "quoted"]?: MessageDetails[K] } = {};
+    if (message.type === "poll_creation" && message.getPollVotes !== undefined) {
+      extras.pollVotes = (await this.#within(message.getPollVotes())).map((vote) => ({
+        voter: vote.voter,
+        options: vote.selectedOptions.map((option) => option.name),
+      }));
+    }
+    if (message.hasQuotedMsg === true && message.getQuotedMessage !== undefined) {
+      const quoted = await this.#within(message.getQuotedMessage());
+      if (quoted?.id) {
+        extras.quoted = toMessageView(quoted);
+      }
+    }
+    return { ...details, ...extras };
+  }
+
+  async getProfilePictureUrl(id: string): Promise<string | null> {
+    try {
+      return (await this.#within(this.#client.getProfilePicUrl(id))) || null;
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      // whatsapp-web.js fails for a picture that is private.
+      return null;
+    }
+  }
+
+  /** Reads the pins through the chat, because the client's own method fails with current WhatsApp Web. */
+  async getPinnedMessages(chatId: string): Promise<readonly MessageView[]> {
+    const chat = await this.#chat(chatId);
+    const pinned = await this.#within(
+      this.#need(chat.getPinnedMessages?.bind(chat), "read the pins of")(),
+    );
+    return pinned.map(toMessageView);
+  }
+
+  async listStatusUpdates(): Promise<readonly StatusUpdate[]> {
+    return (await this.#within(this.#client.getBroadcasts())).map((broadcast) => ({
+      contactId: broadcast.id._serialized,
+      unread: broadcast.unreadCount ?? 0,
+      messages: (broadcast.msgs ?? []).map(toMessageView),
+    }));
+  }
+
+  async listLabels(): Promise<readonly LabelView[]> {
+    return (await this.#within(this.#client.getLabels())).map((label) => ({
+      id: String(label.id),
+      name: label.name,
+      color: label.hexColor,
+    }));
+  }
+
+  async listChatsWithLabel(labelId: string): Promise<readonly ChatSummary[]> {
+    return (await this.#within(this.#client.getChatsByLabelId(labelId))).map(toChatSummary);
+  }
+
+  async setChatLabels(chatId: string, labelIds: readonly string[]): Promise<void> {
+    const chat = await this.#chat(chatId);
+    await this.#within(this.#need(chat.changeLabels?.bind(chat), "label")([...labelIds]));
+  }
+
+  async listBlockedContacts(): Promise<readonly ContactView[]> {
+    return (await this.#within(this.#client.getBlockedContacts())).map(toContactView);
+  }
+
+  async getCommonGroups(contactId: string): Promise<readonly string[]> {
+    return (await this.#within(this.#client.getCommonGroups(contactId))).map(
+      (id) => id._serialized,
+    );
+  }
+
+  async votePoll(messageId: string, options: readonly string[]): Promise<void> {
+    const message = await this.#message(messageId);
+    if (message.type !== "poll_creation") {
+      throw new AccountError("This message is not a poll.");
+    }
+    await this.#within(this.#need(message.vote?.bind(message), "vote on")([...options]));
+  }
+
+  async pinMessage(messageId: string, durationSeconds: number | null): Promise<void> {
+    const message = await this.#message(messageId);
+    let done: boolean;
+    try {
+      done = await this.#within(
+        durationSeconds === null
+          ? this.#need(message.unpin?.bind(message), "unpin")()
+          : this.#need(message.pin?.bind(message), "pin")(durationSeconds),
+      );
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw error;
+      }
+      // whatsapp-web.js 1.34.8 fails inside WhatsApp Web here, for example in the own chat.
+      done = false;
+    }
+    if (!done) {
+      throw new AccountError(
+        "WhatsApp Web did not pin or unpin this message. In a group, only admins can pin when the group allows it, and the library cannot pin in the account's own chat.",
+      );
+    }
   }
 
   /** Throws a clear error when whatsapp-web.js lacks a method that WhatsApp Web needs. */

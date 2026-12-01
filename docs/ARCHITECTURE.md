@@ -158,6 +158,18 @@ Ordinary sends and changes need a preview and the client's own prompt (decision 
 
 Measured with a real account, in its own chat: a video of 30 KB took 1.6 seconds, a message 1.3 seconds, a reaction or an edit about 0.65 seconds, a star 0.27 seconds, and a document of 2 KB 4.2 seconds. The document came back through `wa_get_media`, inline and through its link, with the same SHA-256 as the original.
 
+## Library coverage
+
+whatsapp-web.js 1.34.8 has 176 public methods, many of them duplicates, such as `Client.archiveChat` and `Chat.archive`. Tools group related methods by risk, so that a client can approve each group separately, instead of offering one tool for each method.
+
+Tested with a real WhatsApp Business account, in its own chat:
+
+- A poll, a vote, its details with the vote and the receipts, a location and a contact card all worked, in 0.3 to 0.8 seconds.
+- Status updates of 14 contacts, 4 labels, blocked contacts, common groups and the own profile picture were read.
+- whatsapp-web.js returns nothing instead of an empty list for a message without reactions, so the port reads that as none.
+- `Client.getPinnedMessages` fails with current WhatsApp Web, so pins are read through the chat.
+- Pinning and unpinning failed inside WhatsApp Web in the account's own chat. The tool says so; pinning in other chats is not verified.
+
 ## Approval outside the conversation
 
 Deleting, a new recipient and several recipients need the owner's approval outside the conversation (section 8 and D27). The tool only stores the action and returns a link; the owner decides on a page that no client can use alone (decision D30).

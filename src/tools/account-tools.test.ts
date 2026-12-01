@@ -112,6 +112,13 @@ describe("account tools", () => {
       ["wa_get_contact", true, false],
       ["wa_find_number", true, false],
       ["wa_get_media", true, false],
+      ["wa_get_message_details", true, false],
+      ["wa_get_profile_picture", true, false],
+      ["wa_get_pinned_messages", true, false],
+      ["wa_list_status_updates", true, false],
+      ["wa_list_labels", true, false],
+      ["wa_list_blocked_contacts", true, false],
+      ["wa_get_common_groups", true, false],
       ["wa_send_message", false, false],
       ["wa_send_file", false, false],
       ["wa_react_to_message", false, false],
@@ -119,6 +126,12 @@ describe("account tools", () => {
       ["wa_forward_message", false, false],
       ["wa_star_message", false, false],
       ["wa_update_chat", false, false],
+      ["wa_send_poll", false, false],
+      ["wa_send_location", false, false],
+      ["wa_send_contact_card", false, false],
+      ["wa_vote_poll", false, false],
+      ["wa_pin_message", false, false],
+      ["wa_set_chat_labels", false, false],
       ["wa_delete_message", false, true],
       ["wa_send_to_new_chat", false, false],
       ["wa_send_to_many", false, false],
@@ -133,7 +146,7 @@ describe("account tools", () => {
     const acting = tools.filter(
       ({ name }) => !["wa_list_accounts", "wa_add_account", "wa_get_approval"].includes(name),
     );
-    expect(acting).toHaveLength(23);
+    expect(acting).toHaveLength(36);
     for (const { inputSchema } of acting) {
       expect(inputSchema.required).toContain("account_id");
     }

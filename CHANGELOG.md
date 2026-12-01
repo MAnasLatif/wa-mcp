@@ -20,6 +20,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Sending messages and files, reactions, edits, forwards, stars and chat changes, with protection against repeats
 - Approval outside the conversation for deletes, new recipients and several recipients, with `OWNER_PASSWORD`
 - Renaming and removing accounts, and connecting again by itself after a lost connection
+- Message details, profile pictures, pins, status updates, labels, blocked contacts and common groups; polls, locations, contact cards and votes
 
 ### Removed
 
