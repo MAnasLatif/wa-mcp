@@ -20,3 +20,6 @@ overrides:
   # No fixed release exists. It is loaded only to unpack a browser that Puppeteer
   # downloads, and this server never downloads one, so it is not installed.
   "@puppeteer/browsers>extract-zip": "-"
+  # Only the SDK's stdio entry loads it, and the tests connect over HTTP. The fixed release of
+  # GHSA-ghv9-86vm-4v8m is newer than the wait above allows.
+  "@modelcontextprotocol/client>cross-spawn": "-"

@@ -100,7 +100,7 @@ WhatsApp removes files from its servers after some weeks. With a real account, v
 
 ## Dependencies
 
-whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.yaml` replaces those that have a fix. `extract-zip` has none and is not installed, because it only unpacks a browser that Puppeteer downloads, and this server never downloads one. Check these replacements whenever whatsapp-web.js is updated.
+whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.yaml` replaces those that have a fix. `extract-zip` has none and is not installed, because it only unpacks a browser that Puppeteer downloads, and this server never downloads one. `cross-spawn` is not installed either: only the `stdio` entry of the MCP client SDK loads it, and the tests, which alone use that SDK, connect over HTTP. Check these replacements whenever whatsapp-web.js is updated.
 
 ## Trust boundaries
 
