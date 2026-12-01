@@ -11,46 +11,34 @@ export interface Browser {
 }
 
 /**
- * Where Google Chrome and Chromium are usually installed, in the order they are tried. The
- * first one is the browser of the Docker image, which starts Chromium at the lowest priority.
+ * The Chromium of the Docker image, which it starts at the lowest priority. The server runs
+ * only in its image, so it never uses a browser of the device.
  */
-export const BROWSER_PATHS: readonly string[] = [
-  "/usr/local/bin/chromium-background",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/google-chrome",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-];
+export const BROWSER_PATH = "/usr/local/bin/chromium-background";
 
 /** A sandbox check that takes longer than this counts as failed. */
 const SANDBOX_CHECK_TIMEOUT_MS = 20_000;
 
-/** No browser was found. Its message is safe to show. */
+/** The image's browser is missing, so the server runs outside its image. Safe to show. */
 export class BrowserNotFoundError extends Error {
   override readonly name = "BrowserNotFoundError";
 
   constructor() {
     super(
-      "No Google Chrome or Chromium was found. Install one of them, or run the Docker image, which brings Chromium.",
+      "The browser of the Docker image was not found. The server runs only in its Docker image: start it with docker compose up --detach --build.",
     );
   }
 }
 
-/** Returns the first executable file among the paths. */
-export function findBrowserPath(paths: readonly string[] = BROWSER_PATHS): string {
-  for (const path of paths) {
-    try {
-      accessSync(path, constants.X_OK);
-      if (statSync(path).isFile()) {
-        return path;
-      }
-    } catch {
-      // Not installed here. Try the next path.
+/** Returns the path when it is an executable file. */
+export function findBrowserPath(path: string = BROWSER_PATH): string {
+  try {
+    accessSync(path, constants.X_OK);
+    if (statSync(path).isFile()) {
+      return path;
     }
+  } catch {
+    // Reported below.
   }
   throw new BrowserNotFoundError();
 }
@@ -97,11 +85,11 @@ export async function canUseSandbox(
 }
 
 /**
- * Finds the browser and checks its sandbox.
+ * Finds the image's browser and checks its sandbox.
  *
- * @throws {BrowserNotFoundError} when no browser is installed
+ * @throws {BrowserNotFoundError} when the server runs outside its image
  */
-export async function detectBrowser(paths: readonly string[] = BROWSER_PATHS): Promise<Browser> {
-  const path = findBrowserPath(paths);
-  return { path, sandbox: await canUseSandbox(path) };
+export async function detectBrowser(path: string = BROWSER_PATH): Promise<Browser> {
+  const found = findBrowserPath(path);
+  return { path: found, sandbox: await canUseSandbox(found) };
 }

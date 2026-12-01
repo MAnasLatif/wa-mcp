@@ -39,7 +39,6 @@ function variables(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     NODE_ENV: "development",
     PUBLIC_URL: "https://wa.example.com",
     MCP_ACCESS_TOKEN: TOKEN,
-    DATA_DIRECTORY: newDataDirectory(),
     ...overrides,
   };
 }
@@ -103,7 +102,11 @@ describe("start", () => {
   const blockers: Server[] = [];
   let logs = "";
 
-  async function run(overrides: NodeJS.ProcessEnv = {}, port = 0): Promise<RunningServer> {
+  async function run(
+    overrides: NodeJS.ProcessEnv = {},
+    port = 0,
+    dataDirectory = newDataDirectory(),
+  ): Promise<RunningServer> {
     logs = "";
     const logger = createLogger({
       write: (line: string) => {
@@ -115,6 +118,7 @@ describe("start", () => {
       port,
       host: HOST,
       browser: BROWSER,
+      dataDirectory,
     });
     running.push(server);
     return server;
@@ -309,6 +313,7 @@ describe("start", () => {
       host: HOST,
       shutdownGraceMs: 50,
       browser: BROWSER,
+      dataDirectory: newDataDirectory(),
     });
     const unfinished = new Promise((resolve) => {
       const outgoing = httpRequest({
@@ -354,7 +359,7 @@ describe("start", () => {
     const { port } = blocker.address() as AddressInfo;
 
     const dataDirectory = newDataDirectory();
-    await expect(run({ DATA_DIRECTORY: dataDirectory }, port)).rejects.toMatchObject({
+    await expect(run({}, port, dataDirectory)).rejects.toMatchObject({
       code: "EADDRINUSE",
     });
     expect(await readdir(dataDirectory)).toEqual([]);
@@ -371,7 +376,8 @@ describe("start", () => {
       dataDirectory: string,
       sessions = fakeSessions(),
     ): Promise<RunningServer> {
-      const server = await start(variables({ DATA_DIRECTORY: dataDirectory }), quietLogger, {
+      const server = await start(variables(), quietLogger, {
+        dataDirectory,
         port: 0,
         host: HOST,
         lockTimings: { renewMs: 20, expiryMs: 200 },

@@ -100,6 +100,6 @@ describe("acquireVolumeLock", () => {
   });
 
   it("explains the problem without a path", () => {
-    expect(new VolumeInUseError().message).toContain("DATA_DIRECTORY");
+    expect(new VolumeInUseError().message).toContain("data volume");
   });
 });

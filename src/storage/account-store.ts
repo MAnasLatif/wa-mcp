@@ -22,6 +22,9 @@ export interface AccountStore {
   save(accounts: readonly StoredAccount[]): Promise<void>;
 }
 
+/** The volume of the Docker image that holds the accounts and their sessions. */
+export const DATA_DIRECTORY = "/data";
+
 const FILE_NAME = "accounts.json";
 
 const fileSchema = z.strictObject({

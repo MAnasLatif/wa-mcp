@@ -38,7 +38,6 @@ describe("account tools", () => {
         NODE_ENV: "development",
         PUBLIC_URL: "http://localhost",
         MCP_ACCESS_TOKEN: TOKEN,
-        DATA_DIRECTORY: dataDirectory,
       },
       createLogger({
         write: (line: string) => {
@@ -48,6 +47,7 @@ describe("account tools", () => {
       }),
       {
         port: 0,
+        dataDirectory,
         // Another program on a loopback address with the same port would get the requests.
         host: "127.0.0.1",
         createSession: (_accountId, events) => {

@@ -66,7 +66,7 @@ Logs are lines of JSON. They hold identifiers, states and counts, and never toke
 - whatsapp-web.js runs its event handlers detached. A rejection that nobody handles is logged and does not end the process, because it would disconnect every account.
 - A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
 
-Removing an account is not possible yet. Profiles stay in `DATA_DIRECTORY`, which must be protected like a password.
+Removing an account is not possible yet. Profiles stay in the volume at `/data`, which must be protected like a password.
 
 ## Dependencies
 
@@ -85,7 +85,7 @@ whatsapp-web.js depends on releases with known vulnerabilities. `pnpm-workspace.
 
 ## Session storage
 
-Sessions stay on the data volume that the host mounts at `DATA_DIRECTORY` (decision D21). No third-party storage is used.
+Sessions stay on the data volume that Docker mounts at `/data` (decisions D21 and D25). No third-party storage is used.
 
 ```mermaid
 flowchart TD
@@ -127,7 +127,7 @@ Development, staging and production use separate volumes, tokens and WhatsApp nu
 
 The `Dockerfile` builds the server in one stage and copies only the compiled code and the production dependencies into the image, which adds Debian's Chromium and `tini`. The process runs as the user `node`, `tini` forwards signals and collects the processes that browsers leave behind, and the health check calls `/health`. `compose.yaml` runs the image without capabilities, with no swap, with the volume `sessions` for the accounts, and with a memory limit of `MEMORY`, 1536 MB by default.
 
-The server has no browser settings (decision D23). At startup it takes the first Google Chrome or Chromium it finds, starting with the image's wrapper `/usr/local/bin/chromium-background`, then the usual places on Linux, macOS and Windows. It then starts the browser once, headless, with its sandbox and a temporary profile. If that works, sessions keep the sandbox. If not, they run with `--no-sandbox`, and the log says so with the warning `browser.sandbox`. The default profile of container runtimes blocks the user namespaces that the sandbox needs, so in the Docker image the check fails in about 70 ms and the sandbox is off. On macOS it passes in about 1.5 seconds. Without a browser the server does not start, and says what to install.
+The server runs only in its Docker image (decision D25). It uses the image's Chromium through the wrapper `/usr/local/bin/chromium-background`, and never a browser of the device. Started outside the image, it stops and says to use Docker Compose. At startup it starts the browser once, headless, with its sandbox and a temporary profile. If that works, sessions keep the sandbox. If not, they run with `--no-sandbox`, and the log has the warning `browser.sandbox`. The default profile of container runtimes blocks the user namespaces that the sandbox needs, so in the image the check fails in about 70 ms and the sandbox is off.
 
 The image starts Chromium at the lowest priority, so that the server keeps answering while a browser loads WhatsApp Web. With a tenth of a processor, Chromium otherwise took all of it and the server missed its health checks for three minutes.
 

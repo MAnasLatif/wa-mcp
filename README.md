@@ -24,7 +24,7 @@ The full requirements are in [docs/SRS.md](docs/SRS.md).
 |---|---|
 | Runtime | Node.js 26 and TypeScript |
 | Protocol | MCP TypeScript SDK 2 over Streamable HTTP |
-| WhatsApp | whatsapp-web.js with Google Chrome or Chromium |
+| WhatsApp | whatsapp-web.js with the Chromium of the Docker image |
 | Configuration | Zod |
 | Checks | Biome, Vitest, Lefthook and commitlint |
 | Packaging | Docker with Debian's Chromium, and a volume for sessions |
@@ -50,20 +50,18 @@ src/
 
 ## Setup
 
-You need [Git](https://git-scm.com), [Node.js 26](https://nodejs.org), [pnpm](https://pnpm.io/installation), and Google Chrome or Chromium. The server finds the browser itself. pnpm switches to the version this project pins.
+The server runs only in its Docker image, which brings its own Chromium. You need [Git](https://git-scm.com) and [Docker](https://docs.docker.com/get-started/get-docker/) with Compose; no browser on your device.
 
 ```bash
 git clone https://github.com/MAnasLatif/wa-mcp.git
 cd wa-mcp
-pnpm install
 cp .env.example .env
 ```
 
-Fill in `.env`, then build and start the server:
+Fill in `.env`. On your own computer, use `NODE_ENV=development` and `PUBLIC_URL=http://localhost:3000`. Then start the server:
 
 ```bash
-pnpm build
-pnpm start
+docker compose up --detach --build
 ```
 
 Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header `Authorization: Bearer` followed by your token. Then ask it to add and connect a WhatsApp account.
@@ -76,17 +74,9 @@ Connect an MCP client to `/mcp` on the address in `PUBLIC_URL`, with the header 
 | `wa_get_sign_in_code` | Returns the QR code as an image |
 | `wa_disconnect_account` | Disconnects an account and keeps its sign-in |
 
-## Run with Docker
-
-You need Docker. Fill in `.env` as above, then start the server:
-
-```bash
-docker compose up --detach --build
-```
-
-The image brings its own Chromium, and `DATA_DIRECTORY` from `.env` is replaced by the volume. Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
-
 Accounts and their sessions are kept in the volume `sessions`. After a restart, an updated image or `docker compose down` and `up`, every account that was connected connects again without a new QR code. Only `docker compose down --volumes` deletes them. Only one server may use a volume at a time.
+
+Plan about 700 MB for each connected account. The container may use 1536 MB by default, enough for two accounts; for more, set a larger limit, such as `MEMORY=4g docker compose up --detach`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the measurements and the browser sandbox.
 
 ## Deploy on a server
 
@@ -136,13 +126,20 @@ To restore, stop the server, run the same command with `-xzf` in place of `-czf`
 
 | Task | Command |
 |---|---|
+| Start or update the server | `docker compose up --detach --build` |
+| Follow the logs | `docker compose logs --follow wa-mcp` |
+| Stop the server | `docker compose down` |
+
+To change the code, you also need [Node.js 26](https://nodejs.org) and [pnpm](https://pnpm.io/installation). The checks need no browser.
+
+| Task | Command |
+|---|---|
 | Set up | `pnpm install` |
 | Format | `pnpm format` |
 | Lint and check format | `pnpm lint` |
 | Type check | `pnpm typecheck` |
 | Test | `pnpm test` |
 | Build | `pnpm build` |
-| Start the server | `pnpm start` |
 | Full verification | `pnpm verify` |
 
 ## Contributing
