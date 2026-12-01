@@ -15,6 +15,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Accounts and sessions kept on the data volume, and connected again after a restart
 - HTTPS through Caddy with the Compose profile `https`, and a guide for any Docker server
 - A Cloudflare Tunnel with the Compose profile `tunnel`, for testing on a computer, and a guide to connect Claude Desktop
+- Tools that read chats, messages and contacts, and look up phone numbers
 
 ### Removed
 

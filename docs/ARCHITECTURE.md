@@ -2,7 +2,7 @@
 
 The design of the server, and how it is deployed and recovered. Requirements and decisions are in [SRS.md](SRS.md). Journeys are in [USERFLOW.md](USERFLOW.md).
 
-**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, and keeping accounts and sessions on the data volume. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
+**Implemented:** startup configuration, the HTTP endpoint and its access token, accounts that sign in with a QR code, keeping accounts and sessions on the data volume, and reading chats, messages and contacts. **Planned:** everything else. A planned part describes the intended design and may change until it is built and tested.
 
 ## Overview
 
@@ -34,10 +34,10 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Static token implemented. OAuth and permissions planned |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Account tools implemented |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Account and reading tools implemented |
 | Permissions and confirmation | The only place that decides whether an action may run | Planned |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
-| WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting |
+| WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented for connecting and reading |
 | Session storage | Keep, restore and lock accounts and sessions on the data volume | Implemented |
 | Media | Short-lived links and unmodified inline content | Planned |
 | Temporary pages | QR codes, pairing codes and approvals | Planned |
@@ -67,6 +67,20 @@ Logs are lines of JSON. They hold identifiers, states and counts, and never toke
 - A QR code is returned only as an image, and stops being offered after ten codes without a sign-in.
 
 Removing an account is not possible yet. Profiles stay in the volume at `/data`, which must be protected like a password.
+
+## Reading
+
+Tools reach WhatsApp only through `AccountManager.port(id)`, which returns the `WhatsAppPort` of a connected account. Its plain data types live in `src/accounts/whatsapp-port.ts`, and only `src/whatsapp/web-port.ts` implements them with whatsapp-web.js. So one account can never read another, and no tool depends on the library.
+
+- Every list has an offset and a limit of at most 100. Messages are counted from the newest, returned oldest first within a page, and at most 1,000 back.
+- Text and captions are returned unchanged. Every result with text from WhatsApp carries a notice that it is untrusted data.
+- Every call into WhatsApp Web has a limit of 30 seconds, so that no tool waits forever.
+- A crashed tab of WhatsApp Web closes the session as a lost connection. Before, every later call into it waited forever.
+- whatsapp-web.js 1.34.8 returns whole contact objects. With 1,139 contacts that crashed the tab, so the server reads only the needed fields inside WhatsApp Web: 33 ms and 193 KB.
+- A newly linked device has only recent messages. When a chat has fewer than requested, the server asks the phone for older ones, and the oldest page says so.
+- The library cannot read the about text with current WhatsApp Web, so `about` is null then.
+
+Measured with one real account: listing 96 chats took 0.4 to 0.8 seconds, a group with its members 0.3 seconds, and 1,012 contacts 0.3 seconds.
 
 ## Dependencies
 
