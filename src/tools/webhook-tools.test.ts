@@ -220,7 +220,8 @@ describe("webhook tools and setup page", () => {
     expect(delivery.headers["webhook-signature"]).toBe(
       sign(secret, deliveryId, Number(delivery.headers["webhook-timestamp"]), delivery.body),
     );
-    expect(JSON.parse(delivery.body).data.message.body).toBe("Hello");
+    expect(JSON.parse(delivery.body).data.message_id).toBe("false_923001234567@c.us_1");
+    expect(delivery.body).not.toContain("Hello");
     expect(delivery.headers["authorization"]).toBe("Bearer receiver-token");
 
     const listed = await call("wa_list_webhooks");
@@ -368,7 +369,7 @@ describe("webhook tools and setup page", () => {
     });
     receive("1203630@g.us", "In the group");
     await vi.waitFor(() => expect(deliveries).toHaveLength(1));
-    expect(JSON.parse(deliveries[0]?.body ?? "{}").data.message.body).toBe("In the group");
+    expect(JSON.parse(deliveries[0]?.body ?? "{}").data.chat_id).toBe("1203630@g.us");
     expect(deliveries[0]?.headers["webhook-signature"]).toBeUndefined();
 
     const removed = await call("wa_set_webhook_chats", {

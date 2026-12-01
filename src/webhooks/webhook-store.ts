@@ -152,14 +152,7 @@ const MIGRATIONS: readonly string[] = [
    ) STRICT;
    CREATE INDEX deliveries_due ON deliveries (state, next_attempt_at);
    CREATE INDEX deliveries_by_webhook ON deliveries (webhook_id, created_at);`,
-  // Finds the oldest waiting delivery of a webhook without reading its finished ones.
-  "CREATE INDEX deliveries_waiting ON deliveries (webhook_id, state, created_at);",
 ];
-
-/** The oldest waiting delivery of the webhook of the delivery d. */
-const HEAD_OF_QUEUE = `SELECT h.rowid FROM deliveries h
-  WHERE h.webhook_id = d.webhook_id AND h.state = 'pending'
-  ORDER BY h.created_at, h.rowid LIMIT 1`;
 
 interface WebhookRow {
   readonly id: string;
@@ -250,8 +243,8 @@ function openDatabase(path: string): DatabaseSync {
 
 /**
  * Webhooks, the chats they watch, and their deliveries, in SQLite on the data volume. Node.js
- * has SQLite built in, so it needs no dependency. Message content is kept only until its
- * delivery finishes, and never as a history.
+ * has SQLite built in, so it needs no dependency. A delivery holds only IDs of a message, never
+ * its content.
  */
 export class WebhookStore {
   readonly #database: DatabaseSync;
@@ -485,20 +478,18 @@ export class WebhookStore {
   }
 
   /**
-   * The next delivery of each webhook, if its time has come, leaving out the given webhooks.
-   * Only the oldest waiting delivery of a webhook is ever handed out, so its endpoint receives
-   * messages in the order they arrived, also when one of them has to be tried again.
+   * Waiting deliveries whose time has come, oldest first, leaving out those in progress. Each
+   * delivery stands alone, so several of one webhook can be sent at the same time.
    */
-  due(limit: number, busyWebhooks: ReadonlySet<string> = new Set()): readonly DueDelivery[] {
+  due(limit: number, inProgress: ReadonlySet<string> = new Set()): readonly DueDelivery[] {
     const rows = this.#database
       .prepare(
         `SELECT d.id, d.webhook_id, w.account_id, d.event_type, d.payload, d.attempts, d.created_at
          FROM deliveries d JOIN webhooks w ON w.id = d.webhook_id
          WHERE d.state = 'pending' AND d.next_attempt_at <= ? AND w.disabled_reason IS NULL
-           AND d.rowid = (${HEAD_OF_QUEUE})
          ORDER BY d.next_attempt_at, d.created_at LIMIT ?`,
       )
-      .all(this.#now(), limit + busyWebhooks.size) as unknown as Array<{
+      .all(this.#now(), limit + inProgress.size) as unknown as Array<{
       id: string;
       webhook_id: string;
       account_id: string;
@@ -508,7 +499,7 @@ export class WebhookStore {
       created_at: number;
     }>;
     return rows
-      .filter((row) => !busyWebhooks.has(row.webhook_id))
+      .filter((row) => !inProgress.has(row.id))
       .slice(0, limit)
       .map((row) => ({
         id: row.id,
@@ -521,12 +512,12 @@ export class WebhookStore {
       }));
   }
 
-  /** When the next delivery of any webhook is due, or undefined when none waits. */
+  /** When the next waiting delivery is due, or undefined when none waits. */
   nextDueAt(): number | undefined {
     const row = this.#database
       .prepare(
         `SELECT min(d.next_attempt_at) AS next FROM deliveries d JOIN webhooks w ON w.id = d.webhook_id
-         WHERE d.state = 'pending' AND w.disabled_reason IS NULL AND d.rowid = (${HEAD_OF_QUEUE})`,
+         WHERE d.state = 'pending' AND w.disabled_reason IS NULL`,
       )
       .get() as { next: number | null };
     return row.next ?? undefined;

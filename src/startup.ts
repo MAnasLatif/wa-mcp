@@ -149,10 +149,6 @@ export async function start(
     store: webhookStore,
     logger,
     allowLocal: isDevelopment,
-    mediaLink: (accountId, messageId) => {
-      const { token, expiresAt } = mediaLinks.create({ accountId, messageId });
-      return { url: new URL(`/media/${token}`, configuration.publicUrl).href, expiresAt };
-    },
   });
   const accounts = new AccountManager(createSession, new FileAccountStore(dataDirectory), logger, {
     deleteProfile: async (accountId) => {

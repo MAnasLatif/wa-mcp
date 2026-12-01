@@ -19,24 +19,20 @@ export const RETRY_DELAYS_MS: readonly number[] = [
   5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000,
 ];
 
-/** Webhooks served at the same time. Each webhook gets one delivery at a time, in order. */
-const CONCURRENCY = 4;
+/**
+ * Deliveries sent at the same time, across all webhooks. Messages that arrive together are
+ * reported together; only beyond this many do the rest wait in the queue for a free place.
+ */
+const CONCURRENCY = 16;
 
 /** How often old finished deliveries are dropped. */
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-
-/** A short-lived link to the file of a message, for the receiver to download it. */
-export type MediaLinkFactory = (
-  accountId: string,
-  messageId: string,
-) => { readonly url: string; readonly expiresAt: Date };
 
 export interface DispatcherOptions {
   readonly store: WebhookStore;
   readonly logger: Logger;
   /** Allows http and local addresses, only in development. */
   readonly allowLocal: boolean;
-  readonly mediaLink?: MediaLinkFactory;
   readonly retryDelaysMs?: readonly number[];
   readonly timeoutMs?: number;
   readonly now?: () => number;
@@ -63,20 +59,20 @@ async function matches(
 }
 
 /**
- * Turns new messages into deliveries and sends them, one at a time and in order for each
- * webhook. Each delivery is stored before it is sent, so a restart sends what was left. The
- * receiver may get a delivery twice, after a restart in the middle of a send, and recognizes it
- * by its webhook-id.
+ * Turns new messages into deliveries and sends them at once, side by side. A delivery says only
+ * that a message arrived, with its IDs; the owner's system reads the message itself through
+ * MCP. Each delivery is stored before it is sent, so a restart sends what was left, and a
+ * failed one is tried again on its own. The receiver may get a delivery twice, after a restart
+ * in the middle of a send, and recognizes it by its webhook-id.
  */
 export class WebhookDispatcher {
   readonly #store: WebhookStore;
   readonly #logger: Logger;
   readonly #allowLocal: boolean;
-  readonly #mediaLink: MediaLinkFactory | undefined;
   readonly #retryDelaysMs: readonly number[];
   readonly #timeoutMs: number | undefined;
   readonly #now: () => number;
-  /** The delivery in progress of each webhook that is being served. */
+  /** The deliveries in progress, by their ID. */
   readonly #inFlight = new Map<string, AbortController>();
   readonly #receiving = new Set<Promise<void>>();
   #timer: NodeJS.Timeout | undefined;
@@ -87,7 +83,6 @@ export class WebhookDispatcher {
     this.#store = options.store;
     this.#logger = options.logger;
     this.#allowLocal = options.allowLocal;
-    this.#mediaLink = options.mediaLink;
     this.#retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
     this.#timeoutMs = options.timeoutMs;
     this.#now = options.now ?? Date.now;
@@ -172,10 +167,20 @@ export class WebhookDispatcher {
       if (!(await matches(webhook, chatIds))) {
         continue;
       }
+      const { message } = received;
+      // Only IDs and times: the receiver reads the message through MCP when it needs it.
       const payload = JSON.stringify({
         type: MESSAGE_EVENT,
         timestamp: new Date(this.#now()).toISOString(),
-        data: { webhook_id: webhook.id, account_id: accountId, message: received.message },
+        data: {
+          webhook_id: webhook.id,
+          account_id: accountId,
+          chat_id: message.chatId,
+          sender_id: message.from,
+          message_id: message.id,
+          is_group: message.chatId.endsWith("@g.us"),
+          sent_at: message.sentAt,
+        },
       });
       const deliveryId = this.#store.enqueue(webhook.id, MESSAGE_EVENT, payload);
       if (deliveryId === undefined) {
@@ -203,18 +208,17 @@ export class WebhookDispatcher {
     const due = this.#store.due(free, new Set(this.#inFlight.keys()));
     for (const delivery of due) {
       const controller = new AbortController();
-      this.#inFlight.set(delivery.webhookId, controller);
+      this.#inFlight.set(delivery.id, controller);
       this.#deliver(delivery, controller.signal)
         .catch(() => this.#logger.error("webhook.delivery_crashed", { deliveryId: delivery.id }))
         .finally(() => {
-          this.#inFlight.delete(delivery.webhookId);
+          this.#inFlight.delete(delivery.id);
           this.#pump();
         });
     }
     if (due.length < free) {
       const next = this.#store.nextDueAt();
-      // A due one that was not started belongs to a webhook in progress, whose end starts the
-      // pump again.
+      // A due one that was not started is in progress, and its end starts the pump again.
       if (next !== undefined && next > this.#now()) {
         this.#timer = setTimeout(() => this.#pump(), next - this.#now());
         this.#timer.unref();
@@ -227,7 +231,7 @@ export class WebhookDispatcher {
     if (webhook === undefined || !webhook.enabled) {
       return;
     }
-    const body = this.#withMedia(delivery);
+    const body = delivery.payload;
     const startedAt = performance.now();
     const outcome = await this.#post(webhook, delivery.id, body, signal);
     if (!this.#running || signal.aborted) {
@@ -258,23 +262,6 @@ export class WebhookDispatcher {
     }
     this.#store.recordRetry(delivery.id, outcome.status, error, this.#now() + delay);
     this.#logger.warn("webhook.delivery_retry", { ...fields, error, delayMs: delay });
-  }
-
-  /** Adds a fresh download link for a message with a file, since links expire after minutes. */
-  #withMedia(delivery: DueDelivery): string {
-    if (this.#mediaLink === undefined || delivery.eventType !== MESSAGE_EVENT) {
-      return delivery.payload;
-    }
-    const event = JSON.parse(delivery.payload) as {
-      data: { message?: { id?: string; hasMedia?: boolean }; media?: unknown };
-    };
-    const message = event.data.message;
-    if (message?.hasMedia !== true || typeof message.id !== "string") {
-      return delivery.payload;
-    }
-    const link = this.#mediaLink(delivery.accountId, message.id);
-    event.data.media = { url: link.url, expires_at: link.expiresAt.toISOString() };
-    return JSON.stringify(event);
   }
 
   async #post(

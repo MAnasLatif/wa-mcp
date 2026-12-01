@@ -50,10 +50,6 @@ describe("WebhookDispatcher", () => {
       allowLocal: true,
       retryDelaysMs,
       timeoutMs: 1_000,
-      mediaLink: (accountId, messageId) => ({
-        url: `https://wa.example.com/media/${accountId}/${messageId}`,
-        expiresAt: new Date("2026-12-01T10:15:00.000Z"),
-      }),
     });
   }
 
@@ -123,9 +119,15 @@ describe("WebhookDispatcher", () => {
       data: {
         webhook_id: created.id,
         account_id: ACCOUNT,
-        message: { chatId: "923001234567@c.us", body: "Hello", fromMe: false },
+        chat_id: "923001234567@c.us",
+        sender_id: "923001234567@c.us",
+        message_id: "false_923001234567@c.us_1",
+        is_group: false,
+        sent_at: "2026-12-01T10:00:01.000Z",
       },
     });
+    // Only IDs: the text stays in WhatsApp until the owner's system reads it through MCP.
+    expect(body).not.toContain("Hello");
     await vi.waitFor(() =>
       expect(store.deliveries(created.id, 10)).toMatchObject([
         { state: "delivered", lastStatus: 200 },
@@ -167,7 +169,7 @@ describe("WebhookDispatcher", () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     // Only the paused webhook watches chosen chats, and it is not asked.
     expect(lookup).not.toHaveBeenCalled();
-    expect(JSON.parse(seen[0]?.body ?? "{}").data.message.chatId).toBe("1@c.us");
+    expect(JSON.parse(seen[0]?.body ?? "{}").data.chat_id).toBe("1@c.us");
   });
 
   it("asks for the other IDs of a chat only once for several webhooks", async () => {
@@ -181,19 +183,35 @@ describe("WebhookDispatcher", () => {
     expect(seen).toEqual([]);
   });
 
-  it("adds a fresh download link for a message with a file", async () => {
+  it("names the group and the member who wrote, without the file of a message", async () => {
     webhook({ allChats: true });
 
     dispatcher.receive(ACCOUNT, {
-      message: { ...message("1@c.us", 1), hasMedia: true, type: "image" },
-      chatIds: async () => ["1@c.us"],
+      message: {
+        ...message("1203630@g.us", 1),
+        from: "923001234567@c.us",
+        hasMedia: true,
+        type: "image",
+      },
+      chatIds: async () => ["1203630@g.us"],
     });
 
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(JSON.parse(seen[0]?.body ?? "{}").data.media).toEqual({
-      url: `https://wa.example.com/media/${ACCOUNT}/false_1@c.us_1`,
-      expires_at: "2026-12-01T10:15:00.000Z",
+    const { data } = JSON.parse(seen[0]?.body ?? "{}");
+    expect(data).toMatchObject({
+      chat_id: "1203630@g.us",
+      sender_id: "923001234567@c.us",
+      is_group: true,
     });
+    expect(Object.keys(data).sort()).toEqual([
+      "account_id",
+      "chat_id",
+      "is_group",
+      "message_id",
+      "sender_id",
+      "sent_at",
+      "webhook_id",
+    ]);
   });
 
   it("tries again with the same ID after a failure, and finishes after a success", async () => {
@@ -211,24 +229,42 @@ describe("WebhookDispatcher", () => {
     expect(logs).toContain("webhook.delivery_retry");
   });
 
-  it("keeps the order of messages for a webhook, also when one is tried again", async () => {
+  it("reports messages that arrive together at the same time, each retried on its own", async () => {
     webhook({ allChats: true });
-    statuses = [500];
+    // The receiver answers only once all five calls are open, so they must arrive together.
+    const waiting: Array<() => void> = [];
+    server.removeAllListeners("request");
+    server.on("request", (request, response) => {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        seen.push({ headers: request.headers, body });
+        const status = seen.length === 1 ? 500 : 200;
+        waiting.push(() => response.writeHead(status).end());
+        if (waiting.length === 5) {
+          for (const answer of waiting.splice(0)) {
+            answer();
+          }
+        } else if (waiting.length > 5) {
+          waiting.shift()?.();
+        }
+      });
+    });
 
-    for (const number of [1, 2, 3]) {
+    for (const number of [1, 2, 3, 4, 5]) {
       dispatcher.receive(ACCOUNT, {
-        message: message("1@c.us", number, `message ${number}`),
+        message: message("1@c.us", number),
         chatIds: async () => ["1@c.us"],
       });
     }
 
-    await vi.waitFor(() => expect(seen).toHaveLength(4));
-    expect(seen.map(({ body }) => JSON.parse(body).data.message.body)).toEqual([
-      "message 1",
-      "message 1",
-      "message 2",
-      "message 3",
-    ]);
+    await vi.waitFor(() => expect(seen).toHaveLength(6));
+    const ids = seen.map(({ body }) => JSON.parse(body).data.message_id);
+    expect(new Set(ids.slice(0, 5)).size).toBe(5);
+    // The one that failed came again on its own.
+    expect(ids[5]).toBe(ids[0]);
   });
 
   it("fails a delivery after the last try, and turns off a webhook that keeps failing", async () => {

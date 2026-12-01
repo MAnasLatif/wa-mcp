@@ -464,7 +464,7 @@ A webhook sends each new message that someone writes in the chosen chats of an a
 
 Ask the client to list, test, pause, resume or delete webhooks. To change the web address, the headers or the secret, ask it for the link of that webhook: only you can change where messages go. Header values and the secret are never shown to a client. Webhooks need the manage permission, and `OWNER_PASSWORD`.
 
-Each delivery is a `POST` with JSON:
+Each delivery says only that a message arrived, with its IDs, as a `POST` with JSON. It carries no text and no file: your system reads the message through MCP, for example with `wa_get_message_details` or `wa_read_messages`, when it needs it.
 
 ```json
 {
@@ -473,23 +473,16 @@ Each delivery is a `POST` with JSON:
   "data": {
     "webhook_id": "whk_0123456789abcdef",
     "account_id": "acc_0123456789abcdef",
-    "message": {
-      "id": "false_923001234567@c.us_3EB0C0A1B2C3D4E5F6",
-      "chatId": "923001234567@c.us",
-      "from": "923001234567@c.us",
-      "fromMe": false,
-      "sentAt": "2026-12-01T10:00:00.000Z",
-      "type": "chat",
-      "body": "Hello",
-      "hasMedia": false,
-      "isForwarded": false,
-      "isReply": false
-    }
+    "chat_id": "923001234567@c.us",
+    "sender_id": "923001234567@c.us",
+    "message_id": "false_923001234567@c.us_3EB0C0A1B2C3D4E5F6",
+    "is_group": false,
+    "sent_at": "2026-12-01T10:00:00.000Z"
   }
 }
 ```
 
-`message` has the same fields as in `wa_read_messages`. A message with a file also has `data.media`, with a `url` to download the file and its `expires_at`, 15 minutes later. `wa_test_webhook` sends the type `webhook.test` without a message.
+In a group, `chat_id` is the group and `sender_id` the member who wrote. `wa_test_webhook` sends the type `webhook.test` without a message.
 
 Every delivery carries your own headers and the headers `webhook-id` and `webhook-timestamp`. With a signing secret, it also carries `webhook-signature`; all three follow [Standard Webhooks](https://www.standardwebhooks.com), so any of its libraries can check them. A secret that starts with `whsec_` is read as that standard's base64; any other secret is used as its own text. Check each delivery before you trust it, for example in Node.js:
 
@@ -516,7 +509,7 @@ function isGenuine(secret, headers, body) {
 }
 ```
 
-Deliveries to one webhook arrive one at a time, in the order the messages arrived. Answer with a status from 200 to 299 within 10 seconds. Any other answer is tried again after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes, with the same `webhook-id`; handle each ID once, because a restart can also repeat a delivery. After five failed deliveries in a row, the server turns the webhook off; resume it when the endpoint works again. Redirects are not followed, and endpoints on private or local addresses are refused.
+Messages that arrive together are reported together: five messages give five calls at the same time, so do not rely on their order; `sent_at` gives it. Answer with a status from 200 to 299 within 10 seconds. Any other answer is tried again after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes, with the same `webhook-id`; handle each ID once, because a restart can also repeat a delivery. After five failed deliveries in a row, the server turns the webhook off; resume it when the endpoint works again. Redirects are not followed, and endpoints on private or local addresses are refused.
 
 ## Limitations
 
