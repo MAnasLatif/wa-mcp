@@ -199,6 +199,14 @@ describe("approval tools", () => {
         })
       ).status,
     ).toBe(403);
+    expect(
+      (
+        await page(url, serverPort, {
+          form: { password: PASSWORD, decision: "approve" },
+          origin: "null",
+        })
+      ).status,
+    ).toBe(403);
     expect((await page(url, serverPort, { method: "PUT" })).status).toBe(405);
     expect((await page(url, serverPort, { body: `password=${"x".repeat(5000)}` })).status).toBe(
       413,

@@ -446,7 +446,7 @@ Channels, statuses and chat deletion follow D27 and D28: following, creating and
 Some clients show no images, and a phone cannot scan its own screen (SRS section 6).
 
 - `wa_get_sign_in_code` returns the QR code as an image and a link, `PUBLIC_URL/sign-in/<token>`. The token is 32 random bytes and is never logged. An account has one link at a time, so asking again gives the same page. It works for 10 minutes, and stops once the account is signed in or removed. At most 100 links are kept.
-- The page shows the current QR code as inline SVG on a white ground, which phones read in either theme, or the pairing code once there is one, and then the result. It loads itself again every 10 seconds with a `refresh` meta tag, so it needs no script. It uses the headers of the approval page: `default-src 'none'`, no framing, no caching and no referrer. It follows the system theme, uses relative sizes, and gives the QR code a text alternative.
+- The page shows the current QR code as inline SVG on a white ground, which phones read in either theme, or the pairing code once there is one, and then the result. It loads itself again every 10 seconds with a `refresh` meta tag, so it needs no script. It uses the headers of the approval page: `default-src 'none'`, no framing, no caching, and no referrer to other sites. It follows the system theme, uses relative sizes, and gives the QR code a text alternative.
 - `wa_request_pairing_code` asks WhatsApp for an 8-character code for the account's own number, while the account waits for sign-in. WhatsApp shows a notification on that phone and replaces the code about every three minutes; the server keeps the latest one for the page and for `wa_get_sign_in_code`. A request waits at most 30 seconds.
 
 Tested with a real number: the page opened through the public address with its QR code and headers, a pairing code came in 0.9 seconds, the page and `wa_get_sign_in_code` then showed it, and the link answered 404 after the test account was removed.
@@ -479,7 +479,7 @@ sequenceDiagram
 - An approved send uses the same journal as ordinary sends, so an unknown result is reported and never repeated. Messages to several chats are sent one after another, and each gets its own result.
 - A failed action shows only messages that were written for the caller.
 
-Tested with a real account in its own chat: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. WhatsApp Web listed the message for a few more seconds before it disappeared.
+Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. WhatsApp Web listed the message for a few more seconds before it disappeared.
 
 ## Environments
 
