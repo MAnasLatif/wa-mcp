@@ -513,7 +513,7 @@ function isGenuine(secret, headers, body) {
 }
 ```
 
-Answer with a status from 200 to 299 within 10 seconds. Any other answer is tried again after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes, with the same `webhook-id`; handle each ID once, because a restart can also repeat a delivery. After five failed deliveries in a row, the server turns the webhook off; resume it when the endpoint works again. Redirects are not followed, and endpoints on private or local addresses are refused.
+Deliveries to one webhook arrive one at a time, in the order the messages arrived. Answer with a status from 200 to 299 within 10 seconds. Any other answer is tried again after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes, with the same `webhook-id`; handle each ID once, because a restart can also repeat a delivery. After five failed deliveries in a row, the server turns the webhook off; resume it when the endpoint works again. Redirects are not followed, and endpoints on private or local addresses are refused.
 
 ## Limitations
 

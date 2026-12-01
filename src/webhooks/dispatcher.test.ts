@@ -191,6 +191,26 @@ describe("WebhookDispatcher", () => {
     expect(logs).toContain("webhook.delivery_retry");
   });
 
+  it("keeps the order of messages for a webhook, also when one is tried again", async () => {
+    webhook({ allChats: true });
+    statuses = [500];
+
+    for (const number of [1, 2, 3]) {
+      dispatcher.receive(ACCOUNT, {
+        message: message("1@c.us", number, `message ${number}`),
+        chatIds: async () => ["1@c.us"],
+      });
+    }
+
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    expect(seen.map(({ body }) => JSON.parse(body).data.message.body)).toEqual([
+      "message 1",
+      "message 1",
+      "message 2",
+      "message 3",
+    ]);
+  });
+
   it("fails a delivery after the last try, and turns off a webhook that keeps failing", async () => {
     await dispatcher.stop();
     dispatcher = newDispatcher([]);

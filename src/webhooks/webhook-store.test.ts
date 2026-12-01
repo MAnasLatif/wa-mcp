@@ -135,16 +135,29 @@ describe("WebhookStore", () => {
     expect(store.setEnabled("whk_0000000000000000", true)).toBeUndefined();
   });
 
-  it("hands out due deliveries oldest first, leaving out those in progress", () => {
-    const { webhook } = store.create(SETTINGS);
-    const first = store.enqueue(webhook.id, "message.received", '{"n":1}');
+  it("hands out only the oldest waiting delivery of each webhook, leaving out busy ones", () => {
+    const first = store.create(SETTINGS).webhook;
+    const second = store.create(SETTINGS).webhook;
+    const one = store.enqueue(first.id, "message.received", '{"n":1}') ?? "";
     now += 1;
-    const second = store.enqueue(webhook.id, "message.received", '{"n":2}');
+    const two = store.enqueue(first.id, "message.received", '{"n":2}');
+    const other = store.enqueue(second.id, "message.received", '{"n":3}');
 
-    expect(store.due(1)).toMatchObject([
-      { id: first, payload: '{"n":1}', accountId: SETTINGS.accountId, attempts: 0 },
+    expect(store.due(10)).toMatchObject([
+      { id: one, payload: '{"n":1}', accountId: SETTINGS.accountId, attempts: 0 },
+      { id: other },
     ]);
-    expect(store.due(5, new Set([first ?? ""])).map(({ id }) => id)).toEqual([second]);
+    expect(store.due(10, new Set([first.id])).map(({ id }) => id)).toEqual([other]);
+
+    // A delivery that waits for its retry holds back the later ones of its webhook.
+    store.recordRetry(one, 500, "status", now + 5_000);
+    expect(store.due(10).map(({ id }) => id)).toEqual([other]);
+    expect(store.nextDueAt()).toBe(now);
+    store.recordSuccess(other ?? "", 200);
+    expect(store.nextDueAt()).toBe(now + 5_000);
+
+    store.recordSuccess(one, 200);
+    expect(store.due(10).map(({ id }) => id)).toEqual([two]);
   });
 
   it("waits for a retry, and drops the content of a finished delivery", () => {

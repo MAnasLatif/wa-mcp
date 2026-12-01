@@ -19,7 +19,7 @@ export const RETRY_DELAYS_MS: readonly number[] = [
   5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000,
 ];
 
-/** Deliveries sent at the same time, across all webhooks. */
+/** Webhooks served at the same time. Each webhook gets one delivery at a time, in order. */
 const CONCURRENCY = 4;
 
 /** How often old finished deliveries are dropped. */
@@ -63,9 +63,10 @@ async function matches(
 }
 
 /**
- * Turns new messages into deliveries and sends them. Each delivery is stored before it is sent,
- * so a restart sends what was left. The receiver may get a delivery twice, after a restart in
- * the middle of a send, and recognizes it by its webhook-id.
+ * Turns new messages into deliveries and sends them, one at a time and in order for each
+ * webhook. Each delivery is stored before it is sent, so a restart sends what was left. The
+ * receiver may get a delivery twice, after a restart in the middle of a send, and recognizes it
+ * by its webhook-id.
  */
 export class WebhookDispatcher {
   readonly #store: WebhookStore;
@@ -75,6 +76,7 @@ export class WebhookDispatcher {
   readonly #retryDelaysMs: readonly number[];
   readonly #timeoutMs: number | undefined;
   readonly #now: () => number;
+  /** The delivery in progress of each webhook that is being served. */
   readonly #inFlight = new Map<string, AbortController>();
   readonly #receiving = new Set<Promise<void>>();
   #timer: NodeJS.Timeout | undefined;
@@ -201,17 +203,18 @@ export class WebhookDispatcher {
     const due = this.#store.due(free, new Set(this.#inFlight.keys()));
     for (const delivery of due) {
       const controller = new AbortController();
-      this.#inFlight.set(delivery.id, controller);
+      this.#inFlight.set(delivery.webhookId, controller);
       this.#deliver(delivery, controller.signal)
         .catch(() => this.#logger.error("webhook.delivery_crashed", { deliveryId: delivery.id }))
         .finally(() => {
-          this.#inFlight.delete(delivery.id);
+          this.#inFlight.delete(delivery.webhookId);
           this.#pump();
         });
     }
     if (due.length < free) {
       const next = this.#store.nextDueAt();
-      // A due one that was not started is in flight, and its end starts the pump again.
+      // A due one that was not started belongs to a webhook in progress, whose end starts the
+      // pump again.
       if (next !== undefined && next > this.#now()) {
         this.#timer = setTimeout(() => this.#pump(), next - this.#now());
         this.#timer.unref();
