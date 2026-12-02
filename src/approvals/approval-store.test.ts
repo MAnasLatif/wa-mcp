@@ -11,9 +11,16 @@ import {
   LONGEST_LOCK_MS,
   lockMs,
   OwnerPassword,
+  SCRYPT_COST,
 } from "./approval-store.js";
 
 const PASSWORD = "correct horse battery";
+
+/**
+ * Tests that count dozens of wrong passwords use a cheaper scrypt, so that they measure the
+ * schedule of waits and not the speed of the processor (#99). One test keeps the real cost.
+ */
+const FAST_COST = 1_024;
 const SUMMARY = {
   title: "Delete a message",
   account: "Personal",
@@ -21,7 +28,7 @@ const SUMMARY = {
 };
 
 function store(now?: () => number) {
-  return new ApprovalStore(new OwnerPassword(PASSWORD, now), now);
+  return new ApprovalStore(new OwnerPassword(PASSWORD, now, FAST_COST), now);
 }
 
 describe("OwnerPassword", () => {
@@ -33,7 +40,7 @@ describe("OwnerPassword", () => {
 
   it("waits twice as long after each five wrong passwords, up to a day", () => {
     let now = 0;
-    const password = new OwnerPassword(PASSWORD, () => now);
+    const password = new OwnerPassword(PASSWORD, () => now, FAST_COST);
     const waits: number[] = [];
     for (let lock = 0; lock < 9; lock += 1) {
       wrong(password, ATTEMPTS_PER_LOCK);
@@ -50,7 +57,7 @@ describe("OwnerPassword", () => {
 
   it("does not reset the wait with the right password, only after a week without a wrong one", () => {
     let now = 0;
-    const password = new OwnerPassword(PASSWORD, () => now);
+    const password = new OwnerPassword(PASSWORD, () => now, FAST_COST);
     wrong(password, ATTEMPTS_PER_LOCK);
     now += FIRST_LOCK_MS;
     expect(password.check(PASSWORD)).toBe("match");
@@ -79,6 +86,7 @@ describe("OwnerPassword", () => {
   });
 
   it("accepts only the owner's password, in any Unicode form", () => {
+    expect(SCRYPT_COST).toBe(16_384);
     const password = new OwnerPassword("café password");
 
     expect(password.matches("café password")).toBe(true);

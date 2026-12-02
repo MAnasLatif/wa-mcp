@@ -501,13 +501,23 @@ describe("start", () => {
     it("reports when another server took the volume", async () => {
       const dataDirectory = newDataDirectory();
       const server = await startWith(dataDirectory);
+      let lost = false;
+      void server.volumeLost.then(() => {
+        lost = true;
+      });
 
-      await writeFile(
-        join(dataDirectory, "server.lock"),
-        JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+      // The other server keeps renewing its lock, as a real one would, so that a renewal of this
+      // server that was already reading cannot hide it for good (#99).
+      await vi.waitFor(
+        async () => {
+          await writeFile(
+            join(dataDirectory, "server.lock"),
+            JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+          );
+          expect(lost).toBe(true);
+        },
+        { timeout: 5_000, interval: 20 },
       );
-
-      await expect(server.volumeLost).resolves.toBeUndefined();
     });
   });
 });
