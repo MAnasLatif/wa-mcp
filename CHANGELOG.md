@@ -6,6 +6,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
+- A webhook delivery that waited for its retry could wait until another delivery in progress ended, up to 10 seconds, instead of the planned few seconds (#99)
 - A server that lost its data volume to another server could report it twice, because a renewal already waiting reported it again (#99)
 
 ### Changed

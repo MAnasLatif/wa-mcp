@@ -512,15 +512,20 @@ export class WebhookStore {
       }));
   }
 
-  /** When the next waiting delivery is due, or undefined when none waits. */
-  nextDueAt(): number | undefined {
-    const row = this.#database
+  /**
+   * When the next waiting delivery is due, leaving out those in progress, or undefined when none
+   * waits. A delivery in progress is still pending with a time in the past, which would hide the
+   * time of a retry.
+   */
+  nextDueAt(inProgress: ReadonlySet<string> = new Set()): number | undefined {
+    const rows = this.#database
       .prepare(
-        `SELECT min(d.next_attempt_at) AS next FROM deliveries d JOIN webhooks w ON w.id = d.webhook_id
-         WHERE d.state = 'pending' AND w.disabled_reason IS NULL`,
+        `SELECT d.id, d.next_attempt_at AS next FROM deliveries d JOIN webhooks w ON w.id = d.webhook_id
+         WHERE d.state = 'pending' AND w.disabled_reason IS NULL
+         ORDER BY d.next_attempt_at LIMIT ?`,
       )
-      .get() as { next: number | null };
-    return row.next ?? undefined;
+      .all(inProgress.size + 1) as unknown as Array<{ id: string; next: number }>;
+    return rows.find((row) => !inProgress.has(row.id))?.next;
   }
 
   /** The endpoint accepted the delivery. Its content is dropped. */

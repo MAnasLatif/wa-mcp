@@ -217,10 +217,9 @@ export class WebhookDispatcher {
         });
     }
     if (due.length < free) {
-      const next = this.#store.nextDueAt();
-      // A due one that was not started is in progress, and its end starts the pump again.
-      if (next !== undefined && next > this.#now()) {
-        this.#timer = setTimeout(() => this.#pump(), next - this.#now());
+      const next = this.#store.nextDueAt(new Set(this.#inFlight.keys()));
+      if (next !== undefined) {
+        this.#timer = setTimeout(() => this.#pump(), Math.max(0, next - this.#now()));
         this.#timer.unref();
       }
     }
