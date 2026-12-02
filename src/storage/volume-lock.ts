@@ -70,8 +70,12 @@ export async function acquireVolumeLock(
   let released = false;
   let renewing: Promise<void> = Promise.resolve();
   const renew = async (): Promise<void> => {
+    // A renewal queued before the loss must not report it a second time.
+    if (released || lost) {
+      return;
+    }
     const current = await readLock(path);
-    if (released) {
+    if (released || lost) {
       return;
     }
     if (current?.owner !== owner) {

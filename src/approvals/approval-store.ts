@@ -75,6 +75,9 @@ export type ApproveOutcome =
 
 export type PasswordCheck = "match" | "wrong" | "locked";
 
+/** The work factor of scrypt for the owner password, as Node.js uses by default. */
+export const SCRYPT_COST = 16_384;
+
 /**
  * Compares a password with the owner's, without revealing anything through its timing.
  *
@@ -87,12 +90,18 @@ export class OwnerPassword {
   readonly #salt = randomBytes(16);
   readonly #hash: Buffer;
   readonly #now: () => number;
+  readonly #cost: number;
   #failures = 0;
   #locks = 0;
   #lastFailureAt = 0;
   #lockedUntil = 0;
 
-  constructor(password: string, now: () => number = Date.now) {
+  /**
+   * @param cost the work factor of scrypt. Only tests that count many wrong passwords lower
+   *   it, so that they measure the schedule and not the speed of the processor.
+   */
+  constructor(password: string, now: () => number = Date.now, cost: number = SCRYPT_COST) {
+    this.#cost = cost;
     this.#hash = this.#derive(password);
     this.#now = now;
   }
@@ -130,7 +139,7 @@ export class OwnerPassword {
   }
 
   #derive(value: string): Buffer {
-    return scryptSync(value.normalize("NFC"), this.#salt, 32);
+    return scryptSync(value.normalize("NFC"), this.#salt, 32, { N: this.#cost });
   }
 }
 

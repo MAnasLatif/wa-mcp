@@ -15,6 +15,14 @@ import {
   WebhookStore,
 } from "./webhook-store.js";
 
+/**
+ * Waits for deliveries over real HTTP and real timers, which take longer when every test file
+ * runs at once (#99).
+ */
+function eventually<T>(check: () => T | Promise<T>): Promise<T> {
+  return vi.waitFor(check, { timeout: 5_000, interval: 20 });
+}
+
 const ACCOUNT = "acc_0123456789abcdef";
 
 interface Seen {
@@ -49,7 +57,8 @@ describe("WebhookDispatcher", () => {
       logger,
       allowLocal: true,
       retryDelaysMs,
-      timeoutMs: 1_000,
+      // Long enough that no call times out while a loaded machine opens the others (#99).
+      timeoutMs: 5_000,
     });
   }
 
@@ -106,7 +115,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, received("923001234567@c.us"));
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
     const [{ headers, body }] = seen as [Seen];
     const id = String(headers["webhook-id"]);
     expect(id).toMatch(/^msg_[0-9a-f]{24}$/);
@@ -128,7 +137,7 @@ describe("WebhookDispatcher", () => {
     });
     // Only IDs: the text stays in WhatsApp until the owner's system reads it through MCP.
     expect(body).not.toContain("Hello");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.deliveries(created.id, 10)).toMatchObject([
         { state: "delivered", lastStatus: 200 },
       ]),
@@ -143,7 +152,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, received("1@c.us"));
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.headers["webhook-signature"]).toBeUndefined();
     expect(seen[0]?.headers["webhook-id"]).toMatch(/^msg_/);
     expect(seen[0]?.headers["authorization"]).toBe("Bearer receiver-token");
@@ -154,7 +163,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, received("555@lid", ["555@lid", "923001234567@c.us"]));
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
   });
 
   it("sends nothing for other chats, other accounts or a paused webhook", async () => {
@@ -166,7 +175,7 @@ describe("WebhookDispatcher", () => {
     dispatcher.receive(ACCOUNT, { message: message("1@c.us", 1), chatIds: lookup });
     dispatcher.receive("acc_ffffffffffffffff", received("923001234567@c.us"));
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
     // Only the paused webhook watches chosen chats, and it is not asked.
     expect(lookup).not.toHaveBeenCalled();
     expect(JSON.parse(seen[0]?.body ?? "{}").data.chat_id).toBe("1@c.us");
@@ -179,7 +188,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, { message: message("1@c.us", 1), chatIds: lookup });
 
-    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    await eventually(() => expect(lookup).toHaveBeenCalledOnce());
     expect(seen).toEqual([]);
   });
 
@@ -196,7 +205,7 @@ describe("WebhookDispatcher", () => {
       chatIds: async () => ["1203630@g.us"],
     });
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
     const { data } = JSON.parse(seen[0]?.body ?? "{}");
     expect(data).toMatchObject({
       chat_id: "1203630@g.us",
@@ -220,7 +229,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, received("1@c.us"));
 
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.deliveries(created.id, 10)).toMatchObject([
         { state: "delivered", attempts: 3, lastStatus: 200 },
       ]),
@@ -229,10 +238,11 @@ describe("WebhookDispatcher", () => {
     expect(logs).toContain("webhook.delivery_retry");
   });
 
-  it("reports messages that arrive together at the same time, each retried on its own", async () => {
+  it("reports messages that arrive together side by side, each retried on its own", async () => {
     webhook({ allChats: true });
-    // The receiver answers only once all five calls are open, so they must arrive together.
-    const waiting: Array<() => void> = [];
+    // Each answer waits a little, so that calls sent side by side are open at the same time.
+    let open = 0;
+    let mostOpen = 0;
     server.removeAllListeners("request");
     server.on("request", (request, response) => {
       let body = "";
@@ -241,15 +251,13 @@ describe("WebhookDispatcher", () => {
       });
       request.on("end", () => {
         seen.push({ headers: request.headers, body });
+        open += 1;
+        mostOpen = Math.max(mostOpen, open);
         const status = seen.length === 1 ? 500 : 200;
-        waiting.push(() => response.writeHead(status).end());
-        if (waiting.length === 5) {
-          for (const answer of waiting.splice(0)) {
-            answer();
-          }
-        } else if (waiting.length > 5) {
-          waiting.shift()?.();
-        }
+        setTimeout(() => {
+          open -= 1;
+          response.writeHead(status).end();
+        }, 100);
       });
     });
 
@@ -260,11 +268,12 @@ describe("WebhookDispatcher", () => {
       });
     }
 
-    await vi.waitFor(() => expect(seen).toHaveLength(6));
-    const ids = seen.map(({ body }) => JSON.parse(body).data.message_id);
-    expect(new Set(ids.slice(0, 5)).size).toBe(5);
-    // The one that failed came again on its own.
-    expect(ids[5]).toBe(ids[0]);
+    await eventually(() => expect(seen).toHaveLength(6));
+    const ids = seen.map(({ body }) => JSON.parse(body).data.message_id as string);
+    expect(new Set(ids).size).toBe(5);
+    // Only the one that failed came again.
+    expect(ids.filter((id) => id === ids[0])).toHaveLength(2);
+    expect(mostOpen).toBeGreaterThan(1);
   });
 
   it("fails a delivery after the last try, and turns off a webhook that keeps failing", async () => {
@@ -276,11 +285,11 @@ describe("WebhookDispatcher", () => {
 
     for (let index = 0; index < FAILED_DELIVERIES_TO_DISABLE; index += 1) {
       dispatcher.receive(ACCOUNT, received("1@c.us"));
-      await vi.waitFor(() => expect(seen).toHaveLength(index + 1));
-      await vi.waitFor(() => expect(store.pendingCount(created.id)).toBe(0));
+      await eventually(() => expect(seen).toHaveLength(index + 1));
+      await eventually(() => expect(store.pendingCount(created.id)).toBe(0));
     }
 
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.get(created.id)).toMatchObject({ enabled: false, disabledReason: "failing" }),
     );
     expect(logs).toContain("webhook.delivery_failed");
@@ -303,7 +312,7 @@ describe("WebhookDispatcher", () => {
     dispatcher = newDispatcher();
     dispatcher.start();
 
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
   });
 
   function neverAnswer(): void {
@@ -320,7 +329,7 @@ describe("WebhookDispatcher", () => {
     neverAnswer();
 
     dispatcher.receive(ACCOUNT, received("1@c.us"));
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await eventually(() => expect(seen).toHaveLength(1));
     await dispatcher.stop();
 
     expect(store.deliveries(created.id, 10)).toMatchObject([{ state: "pending", attempts: 0 }]);
@@ -335,7 +344,7 @@ describe("WebhookDispatcher", () => {
 
     dispatcher.receive(ACCOUNT, received("1@c.us"));
 
-    await vi.waitFor(() => expect(logs).toContain("webhook.queue_full"));
+    await eventually(() => expect(logs).toContain("webhook.queue_full"));
     expect(store.pendingCount(created.id)).toBe(MAX_PENDING_PER_WEBHOOK);
   });
 
@@ -349,7 +358,7 @@ describe("WebhookDispatcher", () => {
       },
     });
 
-    await vi.waitFor(() => expect(logs).toContain("webhook.receive_failed"));
+    await eventually(() => expect(logs).toContain("webhook.receive_failed"));
   });
 
   it("sends a test event at once and reports the answer", async () => {

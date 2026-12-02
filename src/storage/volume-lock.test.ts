@@ -90,14 +90,38 @@ describe("acquireVolumeLock", () => {
     const onLost = vi.fn();
     const lock = await acquire(onLost);
 
-    await writeFile(
-      join(directory, "server.lock"),
-      JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+    // A renewal that was already reading may write over one change, as a running server would
+    // write over a rival's. The other server keeps renewing, so this one finds it in the end.
+    await vi.waitFor(
+      async () => {
+        await writeFile(
+          join(directory, "server.lock"),
+          JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+        );
+        expect(onLost).toHaveBeenCalledOnce();
+      },
+      { timeout: 5_000, interval: 20 },
     );
-
-    await vi.waitFor(() => expect(onLost).toHaveBeenCalledOnce());
     await lock.release();
     expect((await content()).owner).toBe("other");
+  });
+
+  it("reports the loss once, also when renewals were already queued", async () => {
+    const onLost = vi.fn();
+    const lock = await acquireVolumeLock(directory, onLost, { renewMs: 1, expiryMs: 1_000 });
+
+    for (let tick = 0; tick < 20; tick += 1) {
+      await writeFile(
+        join(directory, "server.lock"),
+        JSON.stringify({ owner: "other", renewedAt: Date.now() }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(onLost).toHaveBeenCalledOnce();
+    await lock.release();
   });
 
   it("explains the problem without a path", () => {

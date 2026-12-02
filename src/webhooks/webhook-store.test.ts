@@ -180,9 +180,12 @@ describe("WebhookStore", () => {
     ]);
     expect(store.due(10, new Set([first])).map(({ id }) => id)).toEqual([second]);
 
-    // A delivery that waits for its retry does not hold back the others.
+    // A delivery that waits for its retry does not hold back the others, and one in progress
+    // does not hide when the retry is due.
     store.recordRetry(first, 500, "status", now + 5_000);
     expect(store.due(10).map(({ id }) => id)).toEqual([second]);
+    expect(store.nextDueAt()).toBe(now);
+    expect(store.nextDueAt(new Set([second ?? ""]))).toBe(now + 5_000);
     store.recordSuccess(second ?? "", 200);
     expect(store.nextDueAt()).toBe(now + 5_000);
   });

@@ -12,6 +12,14 @@ import { type RunningServer, start } from "../startup.js";
 import { chat, FakePort, fakeSessionFactory, message } from "../testing/fake-whatsapp.js";
 import { sign } from "../webhooks/signature.js";
 
+/**
+ * Waits for deliveries over real HTTP and real timers, which take longer when every test file
+ * runs at once (#99).
+ */
+function eventually<T>(check: () => T | Promise<T>): Promise<T> {
+  return vi.waitFor(check, { timeout: 5_000, interval: 20 });
+}
+
 const TOKEN = "test-token-".padEnd(64, "x");
 const PASSWORD = "the owner's own password";
 
@@ -214,7 +222,7 @@ describe("webhook tools and setup page", () => {
 
     receive("923001234567@c.us");
     receive("1203630@g.us", "Not for the webhook");
-    await vi.waitFor(() => expect(deliveries).toHaveLength(1));
+    await eventually(() => expect(deliveries).toHaveLength(1));
     const [delivery] = deliveries as [Delivery];
     const deliveryId = String(delivery.headers["webhook-id"]);
     expect(delivery.headers["webhook-signature"]).toBe(
@@ -248,7 +256,7 @@ describe("webhook tools and setup page", () => {
     expect(listed.text).not.toContain("/hook");
     const webhookId = String((listed.data["webhooks"] as Array<{ id: string }>)[0]?.id);
 
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect(
         (await call("wa_list_webhook_deliveries", { webhook_id: webhookId })).data,
       ).toMatchObject({ deliveries: [{ id: deliveryId, state: "delivered", last_status: 204 }] }),
@@ -368,7 +376,7 @@ describe("webhook tools and setup page", () => {
       ],
     });
     receive("1203630@g.us", "In the group");
-    await vi.waitFor(() => expect(deliveries).toHaveLength(1));
+    await eventually(() => expect(deliveries).toHaveLength(1));
     expect(JSON.parse(deliveries[0]?.body ?? "{}").data.chat_id).toBe("1203630@g.us");
     expect(deliveries[0]?.headers["webhook-signature"]).toBeUndefined();
 
