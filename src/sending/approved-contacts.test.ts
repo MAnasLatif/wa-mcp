@@ -12,23 +12,30 @@ describe("ApprovedContacts", () => {
   let directory: string;
   let now: number;
   let failures: number;
+  let opened: ApprovedContacts[];
 
-  const open = () =>
-    new ApprovedContacts(
+  const open = () => {
+    const contacts = new ApprovedContacts(
       directory,
       () => {
         failures += 1;
       },
       () => now,
     );
+    opened.push(contacts);
+    return contacts;
+  };
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), "wa-mcp-contacts-"));
     now = Date.UTC(2026, 11, 2, 10);
     failures = 0;
+    opened = [];
   });
 
   afterEach(async () => {
+    // A save may still write its temporary file, which would keep the folder from going (#112).
+    await Promise.all(opened.map((contacts) => contacts.settle()));
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -112,6 +119,7 @@ describe("ApprovedContacts", () => {
     const contacts = new ApprovedContacts(join(directory, "missing"), () => {
       failures += 1;
     });
+    opened.push(contacts);
     contacts.add(ACCOUNT, [{ chatId: "1@c.us", label: "+1" }]);
     await contacts.settle();
 
