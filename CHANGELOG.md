@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- A server that lost its data volume to another server could report it twice, because a renewal already waiting reported it again (#99)
+
 ### Changed
 
 - `wa_list_clients` shows where each client returns after sign-in, when it last renewed its sign-in, and when its permission ends unless used, so that several entries of one name can be told apart (#91)
