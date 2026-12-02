@@ -68,6 +68,8 @@ flowchart TD
     known -->|No| unknown["Report it as unknown, and never retry"]
 ```
 
+To write to someone new more than once, the owner approves the contact once: either the first message, with `wa_send_to_new_chat`, or the contact alone, ahead of time, with `wa_approve_contacts`. After that the contact counts as an existing chat, and each message needs only the client's own prompt. The client can list approved contacts and take one back.
+
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
 ## Webhooks

@@ -17,6 +17,7 @@ import { createMediaHandler } from "./media/media-route.js";
 import { STATIC_CLIENT_ID } from "./oauth/client-access.js";
 import { createOAuthHandler } from "./oauth/oauth-route.js";
 import { OAuthStore } from "./oauth/oauth-store.js";
+import { ApprovedContacts } from "./sending/approved-contacts.js";
 import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
@@ -136,6 +137,9 @@ export async function start(
     options.lockTimings,
   );
   const oauth = new OAuthStore(dataDirectory, () => logger.error("oauth.save_failed"));
+  const approvedContacts = new ApprovedContacts(dataDirectory, () =>
+    logger.error("contacts.save_failed"),
+  );
   const isDevelopment = configuration.environment === "development";
   const databasePath = join(dataDirectory, DATABASE_FILE);
   const hadDatabase = existsSync(databasePath);
@@ -155,6 +159,7 @@ export async function start(
       await rm(profileDirectory(dataDirectory, accountId), { recursive: true, force: true });
       oauth.forgetAccount(accountId);
       webhookStore.deleteForAccount(accountId);
+      approvedContacts.forgetAccount(accountId);
     },
     onMessage: (accountId, received) => dispatcher.receive(accountId, received),
   });
@@ -175,9 +180,16 @@ export async function start(
       registerReadTools(accounts, logger),
       registerMediaTools(accounts, mediaLinks, configuration.publicUrl, logger),
       registerDetailTools(accounts, logger),
-      registerSendTools(accounts, journal, logger),
-      registerComposeTools(accounts, journal, logger),
-      registerApprovalTools(accounts, approvals, journal, configuration.publicUrl, logger),
+      registerSendTools(accounts, journal, approvedContacts, logger),
+      registerComposeTools(accounts, journal, approvedContacts, logger),
+      registerApprovalTools(
+        accounts,
+        approvals,
+        journal,
+        approvedContacts,
+        configuration.publicUrl,
+        logger,
+      ),
       registerGroupTools(accounts, approvals, configuration.publicUrl, logger),
       registerChannelTools(accounts, approvals, journal, configuration.publicUrl, logger),
       registerWebhookTools({
@@ -232,6 +244,10 @@ export async function start(
     if (loaded.kind === "damaged") {
       logger.error("oauth.file_damaged", { movedTo: loaded.movedTo });
     }
+    const contactsLoaded = await approvedContacts.load();
+    if (contactsLoaded.kind === "damaged") {
+      logger.error("contacts.file_damaged", { movedTo: contactsLoaded.movedTo });
+    }
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port ?? configuration.port, options.host, () => {
@@ -272,6 +288,7 @@ export async function start(
     await dispatcher.stop();
     webhookStore.close();
     await oauth.settle();
+    await approvedContacts.settle();
     await lock.release();
     clearTimeout(forced);
     logger.info("server.stopped");

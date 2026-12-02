@@ -38,7 +38,7 @@ flowchart LR
 | Configuration | Read and validate environment variables at startup | Implemented |
 | Access | Authenticate every client and give it its permissions | Implemented: OAuth and a static token |
 | HTTP endpoint | Check the host, origin, token and size of every request before the protocol sees it | Implemented |
-| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 76 tools |
+| MCP tools | Validate input, and separate reading, writing and destructive actions | Implemented: 79 tools |
 | Permissions and confirmation | The only place that decides whether an action may run | Implemented |
 | Account manager | Life cycle, isolation and recovery of each account | Life cycle and isolation implemented |
 | WhatsApp adapter | The only part that uses whatsapp-web.js | Implemented |
@@ -151,6 +151,7 @@ A client holds the token. It may be compromised, or instructed by a received mes
 | Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need the owner password on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
 | Guessing the owner password | Five wrong passwords lock a request and all requests, for 15 minutes, then twice as long each time, up to a day. It is kept only as a scrypt hash. A password of 4 to 200 characters is used; one that breaks a rule, or equals the token, switches approvals and OAuth off, and the server keeps running | `approval-store.test.ts`, `configuration.test.ts` |
 | A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
+| A misled client writes to strangers through an approved contact | Only the owner password approves a contact, for one account, and the page lists every number. The approval covers that contact alone, and clients can only take it back. **Accepted:** after approval, messages to that contact rely on the client's own prompt, like an existing chat | `approval-tools.test.ts`, `approved-contacts.test.ts` |
 | Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
 | A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
 | Using an account or an action that the owner did not allow | The guard in `src/server/tool-guard.ts` is the only place that decides. A tool that the client may not use does not exist for it, and every `account_id` is checked before the tool runs. A tool that is not marked counts as a change | `tool-guard.test.ts`, `oauth-route.test.ts` |
@@ -237,6 +238,7 @@ flowchart TD
 |---|---|
 | `accounts.json` | ID, name and whether each account connects at startup |
 | `server.lock` | A random owner and the time of the last renewal |
+| `approved-contacts.json` | The contacts that the owner approved for each account, with the number as approved and the time (D42) |
 | `oauth.json` | The registered clients, what the owner allowed each, and hashes of refresh tokens and client secrets |
 | `webhooks.db` | Webhooks with the owner's headers and secrets, their chosen chats, and their deliveries, in SQLite. A delivery holds only the IDs of a message |
 | `session-<account id>/` | The browser profile that whatsapp-web.js `LocalAuth` keeps, so a session survives a restart without a copy step |
@@ -258,7 +260,7 @@ Backups are snapshots of the disk, made by the host, or one archive that `tar` w
 
 Ordinary sends and changes need a preview and the client's own prompt (decision D27). Every tool that sends or changes is marked as not read-only, so clients ask the owner before it runs, and its description asks the client to show the account, the chat and the content first.
 
-- A message, a file or a forward goes only to a chat in the account's chat list, or to the account's own chat, which reaches nobody else (decision D29). Any other chat is a new recipient, which needs approval outside the conversation.
+- A message, a file or a forward goes only to a chat in the account's chat list, to a contact that the owner approved for the account, or to the account's own chat, which reaches nobody else (decisions D29 and D42). Any other chat is a new recipient, which needs approval outside the conversation: for one message with `wa_send_to_new_chat`, or ahead of time, without a message, with `wa_approve_contacts`. Either approval lets later messages to that contact go with the client's own prompt.
 - A send is recorded in a journal before it is handed to WhatsApp, keyed by a hash of the account, the chat, the content and the reply. The same send within 10 minutes is refused, unless the client sets `allow_repeat`. The journal keeps no content.
 - whatsapp-web.js waits until WhatsApp's server has the message. If that takes more than 30 seconds, or any error follows the hand-over, the result is reported as unknown and recorded. The server never repeats it, and a repeat asks the client to read the chat first.
 - Files are sent from base64, up to 16 MB, as WhatsApp chooses or as a document, voice note or sticker. Requests may therefore be 24 MB, but only after the token was checked.

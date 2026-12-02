@@ -3,20 +3,25 @@ import type { AccountManager } from "../accounts/account-manager.js";
 import { AccountError, UnknownResultError } from "../accounts/errors.js";
 import type { ApprovalStore } from "../approvals/approval-store.js";
 import type { Logger } from "../logging/logger.js";
+import type { ApprovedContacts } from "../sending/approved-contacts.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
 import { ASKS, createAsk } from "./approval-request.js";
-import { accountId, chatId, messageId } from "./schemas.js";
+import { accountId, chatId, contactId, messageId, phoneNumber } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** One approval reaches at most this many chats, so the owner can still read the list. */
 export const MAX_RECIPIENTS = 20;
 
+/** Contacts that one approval can approve, so that the owner can still read the list. */
+export const MAX_CONTACTS_PER_APPROVAL = 20;
+
 export function registerApprovalTools(
   manager: AccountManager,
   store: ApprovalStore,
   journal: SendJournal,
+  contacts: ApprovedContacts,
   publicUrl: URL,
   logger: Logger,
 ): ToolRegistration {
@@ -102,13 +107,126 @@ export function registerApprovalTools(
             async () => {
               const port = manager.port(input.account_id);
               const key = sendKey([input.account_id, recipient, input.text, undefined, undefined]);
+              // The owner approved this contact, so later messages need no new approval (D42).
+              contacts.add(input.account_id, [{ chatId: recipient, label: `+${digits}` }]);
               const sent = await sendOnce(port, journal, key, false, {
                 chatId: recipient,
                 text: input.text,
               });
-              return { status: "sent", message_id: sent.id, chat_id: recipient };
+              return {
+                status: "sent",
+                message_id: sent.id,
+                chat_id: recipient,
+                contact_approved: true,
+              };
             },
           );
+        }),
+    );
+
+    server.registerTool(
+      "wa_approve_contacts",
+      {
+        title: "Ask the owner to approve contacts",
+        description: `Asks the owner to approve 1 to ${MAX_CONTACTS_PER_APPROVAL} phone numbers for an account, without sending anything. Once the owner approves on the approval page, this client may write to them like to an existing chat, with wa_send_message and the other sending tools, each message with the client's own prompt. Use it before writing to someone new, or several times to the same new person.`,
+        inputSchema: z.strictObject({
+          account_id: accountId,
+          phone_numbers: z
+            .array(phoneNumber)
+            .min(1)
+            .max(MAX_CONTACTS_PER_APPROVAL)
+            .describe("Phone numbers with country code, for example +92 300 1234567"),
+        }),
+        annotations: ASKS,
+      },
+      (input) =>
+        runTool("wa_approve_contacts", logger, async () => {
+          const port = manager.port(input.account_id);
+          const numbers = [...new Set(input.phone_numbers)];
+          const found: Array<{ chatId: string; label: string }> = [];
+          const missing: string[] = [];
+          for (const digits of numbers) {
+            const id = await port.findNumber(digits);
+            if (id === null) {
+              missing.push(`+${digits}`);
+            } else {
+              found.push({ chatId: id, label: `+${digits}` });
+            }
+          }
+          if (missing.length > 0) {
+            throw new AccountError(
+              `These numbers do not use WhatsApp: ${missing.join(", ")}. Leave them out and ask again.`,
+            );
+          }
+          return ask(
+            {
+              title:
+                found.length === 1
+                  ? "Allow messages to a new contact"
+                  : `Allow messages to ${found.length} new contacts`,
+              account: accountName(input.account_id),
+              details: [
+                ["Contacts", found.map(({ label }) => label).join("\n")],
+                [
+                  "What it allows",
+                  "Your AI assistant may write to them from this account, like to an existing chat. Nothing is sent now.",
+                ],
+              ],
+            },
+            async () => {
+              contacts.add(input.account_id, found);
+              return {
+                status: "approved",
+                contacts: found.map(({ chatId, label }) => ({ chat_id: chatId, phone: label })),
+              };
+            },
+          );
+        }),
+    );
+
+    server.registerTool(
+      "wa_list_approved_contacts",
+      {
+        title: "List approved contacts",
+        description:
+          "Lists the contacts that the owner approved for an account, which clients may write to although the account has no chat with them yet.",
+        inputSchema: z.strictObject({ account_id: accountId }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      (input) =>
+        runTool("wa_list_approved_contacts", logger, () =>
+          jsonResult({
+            contacts: contacts.list(input.account_id).map((contact) => ({
+              chat_id: contact.chatId,
+              phone: contact.label,
+              approved_at: new Date(contact.approvedAt).toISOString(),
+            })),
+          }),
+        ),
+    );
+
+    server.registerTool(
+      "wa_remove_approved_contact",
+      {
+        title: "Remove an approved contact",
+        description:
+          "Takes back the owner's approval of a contact for an account. Messages already sent stay; a chat that the account has with the contact still counts as an existing chat.",
+        inputSchema: z.strictObject({ account_id: accountId, contact_id: contactId }),
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      (input) =>
+        runTool("wa_remove_approved_contact", logger, () => {
+          if (!contacts.remove(input.account_id, input.contact_id)) {
+            throw new AccountError(
+              "This contact is not approved for this account. Call wa_list_approved_contacts.",
+            );
+          }
+          return jsonResult({ status: "removed", chat_id: input.contact_id });
         }),
     );
 
@@ -134,7 +252,9 @@ export function registerApprovalTools(
           const port = manager.port(input.account_id);
           const names: string[] = [];
           for (const id of input.chat_ids) {
-            names.push(`${await existingChat(port, id)} (${id})`);
+            names.push(
+              `${await existingChat(port, id, contacts.labelOf(input.account_id, id))} (${id})`,
+            );
           }
           return ask(
             {

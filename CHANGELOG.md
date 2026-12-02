@@ -4,10 +4,13 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- A webhook delivery that waited for its retry could wait until another delivery in progress ended, up to 10 seconds, instead of the planned few seconds (#99)
-- A server that lost its data volume to another server could report it twice, because a renewal already waiting reported it again (#99)
+- Approve a contact once, also ahead of time without a message, and let the client keep writing to it like to an existing chat: `wa_approve_contacts`, `wa_list_approved_contacts` and `wa_remove_approved_contact`. An approved first message to a new number approves its contact too (#102)
+- Webhooks: when a new message arrives in chosen contacts and groups, or in any chat, the owner's own endpoint gets a `POST` with the IDs of the account, chat, sender and message, at once and side by side. The owner's system reads the message through MCP (#98)
+- A one-time page, protected by the owner password, on which the owner adds, changes or deletes a webhook, with their own headers, such as a token, and an optional signing secret of their own
+- The tools `wa_get_webhook_setup_link`, `wa_list_webhooks`, `wa_list_webhook_deliveries`, `wa_set_webhook_chats`, `wa_test_webhook`, `wa_set_webhook_enabled` and `wa_delete_webhook`, for clients with the manage permission. A webhook's contacts and groups can be chosen in the conversation, also after it was added
+- `webhooks.db` on the data volume, which the SQLite module of Node.js keeps, and which backups now include
 
 ### Changed
 
@@ -17,12 +20,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - Every page of the server has one simple look in the spirit of WhatsApp, with plainer words, in light and dark themes, and the project's logo, which is also the favicon (#100)
 - The README starts with the logo, badges, features, a diagram and a quick start, and groups the tools (#100)
 
-### Added
+### Fixed
 
-- Webhooks: when a new message arrives in chosen contacts and groups, or in any chat, the owner's own endpoint gets a `POST` with the IDs of the account, chat, sender and message, at once and side by side. The owner's system reads the message through MCP (#98)
-- A one-time page, protected by the owner password, on which the owner adds, changes or deletes a webhook, with their own headers, such as a token, and an optional signing secret of their own
-- The tools `wa_get_webhook_setup_link`, `wa_list_webhooks`, `wa_list_webhook_deliveries`, `wa_set_webhook_chats`, `wa_test_webhook`, `wa_set_webhook_enabled` and `wa_delete_webhook`, for clients with the manage permission. A webhook's contacts and groups can be chosen in the conversation, also after it was added
-- `webhooks.db` on the data volume, which the SQLite module of Node.js keeps, and which backups now include
+- A webhook delivery that waited for its retry could wait until another delivery in progress ended, up to 10 seconds, instead of the planned few seconds (#99)
+- A server that lost its data volume to another server could report it twice, because a renewal already waiting reported it again (#99)
 
 ## [0.2.1] - 2026-12-01
 
