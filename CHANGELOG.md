@@ -19,6 +19,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ### Added
 
+- Approve a contact once, also ahead of time without a message, and let the client keep writing to it like to an existing chat: `wa_approve_contacts`, `wa_list_approved_contacts` and `wa_remove_approved_contact`. An approved first message to a new number approves its contact too (#102)
 - Webhooks: when a new message arrives in chosen contacts and groups, or in any chat, the owner's own endpoint gets a `POST` with the IDs of the account, chat, sender and message, at once and side by side. The owner's system reads the message through MCP (#98)
 - A one-time page, protected by the owner password, on which the owner adds, changes or deletes a webhook, with their own headers, such as a token, and an optional signing secret of their own
 - The tools `wa_get_webhook_setup_link`, `wa_list_webhooks`, `wa_list_webhook_deliveries`, `wa_set_webhook_chats`, `wa_test_webhook`, `wa_set_webhook_enabled` and `wa_delete_webhook`, for clients with the manage permission. A webhook's contacts and groups can be chosen in the conversation, also after it was added

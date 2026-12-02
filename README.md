@@ -43,7 +43,7 @@
 | **Your own server** | You deploy it, and your data stays with you. The project runs no central service. |
 | **Many accounts** | Connect personal, WhatsApp Business app and company numbers to one server. |
 | **Any MCP client** | ChatGPT, Claude, Codex and others, over OAuth or an access token. The server contains no AI; your client does the thinking. |
-| **76 tools** | Chats, messages, files, polls, events, groups, channels, statuses, labels and profiles. |
+| **79 tools** | Chats, messages, files, polls, events, groups, channels, statuses, labels and profiles. |
 | **Content unchanged** | Files and text reach the client exactly as WhatsApp delivered them. |
 | **Approval based on risk** | Deletes, bulk sends and new recipients need your password on your own page, outside the conversation. |
 | **Simple pages** | Sign in with a QR code that updates itself, and approve actions on light, fast pages that work on any phone. |
@@ -435,7 +435,7 @@ This deletes every account and certificate on the server. Also remove the server
 
 ## Tools
 
-The server has 76 tools, in eight groups. Open a group to see its tools.
+The server has 79 tools, in eight groups. Open a group to see its tools.
 
 <details>
 <summary><strong>Accounts and clients</strong> (11 tools)</summary>
@@ -479,7 +479,7 @@ The server has 76 tools, in eight groups. Open a group to see its tools.
 </details>
 
 <details>
-<summary><strong>Sending and changing</strong> (19 tools)</summary>
+<summary><strong>Sending and changing</strong> (22 tools)</summary>
 
 | Tool | What it does |
 |---|---|
@@ -499,6 +499,9 @@ The server has 76 tools, in eight groups. Open a group to see its tools.
 | `wa_pin_message` | Pins or unpins a message for everyone |
 | `wa_delete_message` | Asks the owner to approve deleting a message |
 | `wa_send_to_new_chat` | Asks the owner to approve a message to a new number |
+| `wa_approve_contacts` | Asks the owner to approve new contacts ahead of time, without sending, so that the client may write to them later |
+| `wa_list_approved_contacts` | Lists the contacts that the owner approved for an account |
+| `wa_remove_approved_contact` | Takes back the approval of a contact |
 | `wa_send_to_many` | Asks the owner to approve one text to several chats |
 | `wa_delete_chat` | Asks the owner to approve deleting or clearing a chat |
 | `wa_get_approval` | Says whether the owner approved, and returns the result |
@@ -578,6 +581,8 @@ The server has 76 tools, in eight groups. Open a group to see its tools.
 </details>
 
 `docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
+
+**Writing to someone new.** A message to a number that the account has no chat with needs your password once. Approve the first message, or approve the contact ahead of time without sending anything, for example: *"Ask me to approve +92 300 1234567 for my Work account"*. After that, the client may keep writing to that contact, and asks you before each message as for any chat. Ask *"List my approved contacts"* to see them, or take one back.
 
 Tools that send or change something are marked as such, so the client asks before they run. The same message to the same chat is refused for 10 minutes, and a send that WhatsApp does not confirm is reported as unknown and never repeated.
 

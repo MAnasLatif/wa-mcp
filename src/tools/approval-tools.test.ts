@@ -261,6 +261,90 @@ describe("approval tools", () => {
     });
   });
 
+  it("lets the client keep writing after an approved first message, without a new approval", async () => {
+    const { id, port, serverPort } = await boot();
+    const asked = await call("wa_send_to_new_chat", {
+      account_id: id,
+      phone_number: "+92 300 1234567",
+      text: "Hello, this is Anas",
+    });
+    await page(String(asked.data["approval_url"]), serverPort, {
+      form: { password: PASSWORD, decision: "approve" },
+    });
+
+    // The fake chat list does not grow, so only the approval lets this through.
+    const next = await call("wa_send_message", {
+      account_id: id,
+      chat_id: "923001234567@c.us",
+      text: "Are you free tomorrow?",
+    });
+
+    expect(next.isError).toBe(false);
+    expect(next.data).toMatchObject({ status: "sent", chat: { name: "+923001234567" } });
+    expect(port.sent).toHaveLength(2);
+  });
+
+  it("approves contacts ahead of time without sending, and takes an approval back", async () => {
+    const { id, port, serverPort } = await boot();
+    port.numbers.set("923001112222", "923001112222@c.us");
+    const target = { account_id: id, chat_id: "923001234567@c.us", text: "Hello" };
+    expect((await call("wa_send_message", target)).text).toContain("wa_approve_contacts");
+
+    const asked = await call("wa_approve_contacts", {
+      account_id: id,
+      phone_numbers: ["+92 300 1234567", "+92 300 1112222", "923001234567"],
+    });
+    expect(asked.data).toMatchObject({ status: "waiting_for_owner" });
+    const form = await page(String(asked.data["approval_url"]), serverPort);
+    expect(form.body).toContain("Allow messages to 2 new contacts");
+    expect(form.body).toContain("+923001234567\n+923001112222");
+    expect((await call("wa_send_message", target)).isError).toBe(true);
+    expect(port.sent).toEqual([]);
+
+    await page(String(asked.data["approval_url"]), serverPort, {
+      form: { password: PASSWORD, decision: "approve" },
+    });
+    expect(port.sent).toEqual([]);
+    expect((await call("wa_list_approved_contacts", { account_id: id })).data).toMatchObject({
+      contacts: [
+        { chat_id: "923001234567@c.us", phone: "+923001234567" },
+        { chat_id: "923001112222@c.us", phone: "+923001112222" },
+      ],
+    });
+    expect((await call("wa_send_message", target)).data).toMatchObject({ status: "sent" });
+    expect((await call("wa_send_message", { ...target, text: "Again" })).isError).toBe(false);
+
+    const removed = await call("wa_remove_approved_contact", {
+      account_id: id,
+      contact_id: "923001234567@c.us",
+    });
+    expect(removed.data).toMatchObject({ status: "removed" });
+    expect((await call("wa_send_message", { ...target, text: "Third" })).isError).toBe(true);
+    expect(
+      (
+        await call("wa_remove_approved_contact", {
+          account_id: id,
+          contact_id: "923001234567@c.us",
+        })
+      ).isError,
+    ).toBe(true);
+  });
+
+  it("names the numbers without WhatsApp, and approves nothing", async () => {
+    const { id } = await boot();
+
+    const result = await call("wa_approve_contacts", {
+      account_id: id,
+      phone_numbers: ["+92 300 1234567", "+1 555 0100"],
+    });
+
+    expect(result).toMatchObject({ isError: true });
+    expect(result.text).toContain("+15550100");
+    expect((await call("wa_list_approved_contacts", { account_id: id })).data).toEqual({
+      contacts: [],
+    });
+  });
+
   it("refuses a number without WhatsApp", async () => {
     const { id } = await boot();
 

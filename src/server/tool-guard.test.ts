@@ -21,6 +21,7 @@ const READING_TOOLS = [
   "wa_get_pinned_messages",
   "wa_get_profile_picture",
   "wa_list_accounts",
+  "wa_list_approved_contacts",
   "wa_list_blocked_contacts",
   "wa_list_channels",
   "wa_list_chats",

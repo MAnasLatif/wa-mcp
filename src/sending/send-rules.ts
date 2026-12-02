@@ -3,21 +3,30 @@ import type { SendRequest, SentMessage, WhatsAppPort } from "../accounts/whatsap
 import type { SendJournal } from "./send-journal.js";
 
 const NEW_RECIPIENT_HELP =
-  "This chat is not in the account's chat list, so it would be a new recipient. Sending to a new recipient needs the owner's approval outside the conversation, with wa_send_to_new_chat.";
+  "This chat is not in the account's chat list, so it would be a new recipient. Sending to a new recipient needs the owner's approval outside the conversation: with wa_send_to_new_chat for one message, or with wa_approve_contacts to approve the contact for later messages too.";
 
 /**
- * Sending is allowed only to chats that the account already has, and to the account itself,
- * because its own chat reaches nobody else.
+ * Sending is allowed only to chats that the account already has, to contacts that the owner
+ * approved for it (D42), and to the account itself, because its own chat reaches nobody else.
+ *
+ * @param approvedLabel how the owner approved this contact, or undefined if never
  */
-export async function existingChat(port: WhatsAppPort, id: string): Promise<string> {
+export async function existingChat(
+  port: WhatsAppPort,
+  id: string,
+  approvedLabel?: string,
+): Promise<string> {
   if (id === port.ownId()) {
     return "You";
   }
   const chat = (await port.listChats()).find((candidate) => candidate.id === id);
-  if (chat === undefined) {
-    throw new AccountError(NEW_RECIPIENT_HELP);
+  if (chat !== undefined) {
+    return chat.name;
   }
-  return chat.name;
+  if (approvedLabel !== undefined) {
+    return approvedLabel;
+  }
+  throw new AccountError(NEW_RECIPIENT_HELP);
 }
 
 /**

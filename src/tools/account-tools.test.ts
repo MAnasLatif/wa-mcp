@@ -137,6 +137,9 @@ describe("account tools", () => {
       ["wa_set_chat_labels", false, false],
       ["wa_delete_message", false, true],
       ["wa_send_to_new_chat", false, false],
+      ["wa_approve_contacts", false, false],
+      ["wa_list_approved_contacts", true, false],
+      ["wa_remove_approved_contact", false, false],
       ["wa_send_to_many", false, false],
       ["wa_remove_account", false, true],
       ["wa_get_approval", true, false],
@@ -195,7 +198,7 @@ describe("account tools", () => {
     // Tools for managing that only read still name their account, without a default.
     const named = ["wa_get_sign_in_code", "wa_get_webhook_setup_link"];
     const acting = tools.filter(({ name }) => !withoutAccount.includes(name));
-    expect(acting).toHaveLength(64);
+    expect(acting).toHaveLength(67);
     for (const { name, inputSchema, annotations } of acting) {
       expect(inputSchema.properties).toHaveProperty("account_id");
       // Only reading may fall back to the client's default account. A sign-in code is not reading.

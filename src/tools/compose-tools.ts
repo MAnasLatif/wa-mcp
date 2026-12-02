@@ -3,6 +3,7 @@ import type { AccountManager } from "../accounts/account-manager.js";
 import { AccountError } from "../accounts/errors.js";
 import type { OutgoingEvent, SendRequest } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
+import type { ApprovedContacts } from "../sending/approved-contacts.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
@@ -56,6 +57,7 @@ const PIN_SECONDS = { "1": 86_400, "7": 604_800, "30": 2_592_000 } as const;
 export function registerComposeTools(
   manager: AccountManager,
   journal: SendJournal,
+  contacts: ApprovedContacts,
   logger: Logger,
 ): ToolRegistration {
   /** Sends to an existing chat once, the same way as text messages. */
@@ -65,7 +67,11 @@ export function registerComposeTools(
     request: SendRequest,
   ) => {
     const port = manager.port(input.account_id);
-    const chatName = await existingChat(port, input.chat_id);
+    const chatName = await existingChat(
+      port,
+      input.chat_id,
+      contacts.labelOf(input.account_id, input.chat_id),
+    );
     const key = sendKey([input.account_id, input.chat_id, tool, JSON.stringify(request)]);
     const sent = await sendOnce(port, journal, key, input.allow_repeat, request);
     return jsonResult({

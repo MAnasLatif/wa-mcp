@@ -4,6 +4,7 @@ import { AccountError } from "../accounts/errors.js";
 import type { ChatChanges } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
 import { safeFileName } from "../media/media-response.js";
+import type { ApprovedContacts } from "../sending/approved-contacts.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
@@ -39,6 +40,7 @@ const base64 = z
 export function registerSendTools(
   manager: AccountManager,
   journal: SendJournal,
+  contacts: ApprovedContacts,
   logger: Logger,
 ): ToolRegistration {
   return (server) => {
@@ -62,7 +64,11 @@ export function registerSendTools(
       (input) =>
         runTool("wa_send_message", logger, async () => {
           const port = manager.port(input.account_id);
-          const chatName = await existingChat(port, input.chat_id);
+          const chatName = await existingChat(
+            port,
+            input.chat_id,
+            contacts.labelOf(input.account_id, input.chat_id),
+          );
           const key = sendKey([
             input.account_id,
             input.chat_id,
@@ -120,7 +126,11 @@ export function registerSendTools(
             throw new AccountError("The file must have 1 byte to 16 MB.");
           }
           const port = manager.port(input.account_id);
-          const chatName = await existingChat(port, input.chat_id);
+          const chatName = await existingChat(
+            port,
+            input.chat_id,
+            contacts.labelOf(input.account_id, input.chat_id),
+          );
           const key = sendKey([
             input.account_id,
             input.chat_id,
@@ -208,7 +218,11 @@ export function registerSendTools(
       (input) =>
         runTool("wa_forward_message", logger, async () => {
           const port = manager.port(input.account_id);
-          const chatName = await existingChat(port, input.to_chat_id);
+          const chatName = await existingChat(
+            port,
+            input.to_chat_id,
+            contacts.labelOf(input.account_id, input.to_chat_id),
+          );
           await port.forwardMessage(input.message_id, input.to_chat_id);
           return jsonResult({
             status: "forwarded",
