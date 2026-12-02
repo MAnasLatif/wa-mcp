@@ -18,7 +18,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Version 0.2, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code and Codex with OAuth. ChatGPT was not tested yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.3, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code and Codex with OAuth. The sign-in page and webhooks were tested with a real phone and Claude Code. ChatGPT was not tested yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 > [!WARNING]
 > This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
@@ -131,7 +131,7 @@ curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download
 chmod 600 .env
 ```
 
-`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.2.1`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
+`chromium-seccomp.json` is Docker's default seccomp profile with the three calls that Chromium's own sandbox needs, so that every WhatsApp Web page runs isolated, also from files that strangers send. For a fixed version, replace `latest/download` with `download/v0.3.0`. You can also create `compose.yaml` yourself with this content, next to the downloaded `chromium-seccomp.json`:
 
 <details>
 <summary><code>compose.yaml</code></summary>
@@ -152,7 +152,7 @@ chmod 600 .env
 services:
   wa-mcp:
     # The latest release by default. Pin a version with IMAGE, such as
-    # ghcr.io/manaslatif/wa-mcp:0.2.1.
+    # ghcr.io/manaslatif/wa-mcp:0.3.0.
     image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
     env_file: .env
     ports:
@@ -216,7 +216,7 @@ Keep both in a password manager. Then open `.env`, for example with `nano .env`,
 | `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
 | `MCP_ACCESS_TOKEN` | The access token | For clients that cannot use OAuth. Anyone who has it can read and send your messages |
 | `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. 4 to 200 characters; 12 or more is far safer. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, or with one that breaks the rules, those actions are refused and OAuth is off, and the server keeps running |
-| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.2.1`, to stay on it |
+| `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.3.0`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
 | `PORT` | Empty | 3000, inside the machine. With 0.2.0 and older, set `3000`: left empty there, the container never becomes healthy ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)) |
 | `TUNNEL_TOKEN` | Empty | Only for a test on a computer |
@@ -313,7 +313,9 @@ Run these in the folder with `compose.yaml`.
 
 **Updates** keep the accounts, because they live in the volume `sessions`. Before you update, read the [release notes](https://github.com/MAnasLatif/wa-mcp/releases). When they name `compose.yaml` or `chromium-seccomp.json`, download both again as in step 5. Add any new setting to your `.env` by hand, and never overwrite it.
 
-**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2.1` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.2` follows the fixes of 0.2. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+**Pin a version** with `IMAGE=ghcr.io/manaslatif/wa-mcp:0.3.0` in `.env`, then run the update command. The server stays on it until you change it. `IMAGE=ghcr.io/manaslatif/wa-mcp:0.3` follows the fixes of 0.3. To roll back, set the earlier version the same way. Take a backup before an update, so that a rollback can restore the data too.
+
+**From 0.2 to 0.3.** Nothing to do but the update command: the accounts, clients and sessions stay, and no setting changed. Clients now get a link to the sign-in page instead of a QR code in the chat, and see new tools for webhooks and approved contacts after they connect again. The volume gains `webhooks.db` and `approved-contacts.json` once you use them, and backups include them.
 
 **From 0.2.0 to 0.2.1.** Nothing to do but the update command. A `PORT=3000` that you set for 0.2.0 can stay.
 

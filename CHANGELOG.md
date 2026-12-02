@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+**Update if you run 0.2:** run `docker compose pull && docker compose up --detach`; behind your own nginx, `docker compose pull wa-mcp && docker compose up --detach wa-mcp`. The accounts and clients stay, and no setting changed. Clients see the new tools after they connect again.
+
 ### Added
 
 - Approve a contact once, also ahead of time without a message, and let the client keep writing to it like to an existing chat: `wa_approve_contacts`, `wa_list_approved_contacts` and `wa_remove_approved_contact`. An approved first message to a new number approves its contact too (#102)
@@ -105,7 +109,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MAnasLatif/wa-mcp/releases/tag/v0.1.0
