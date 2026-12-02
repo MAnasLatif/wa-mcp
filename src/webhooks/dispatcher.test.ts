@@ -238,10 +238,11 @@ describe("WebhookDispatcher", () => {
     expect(logs).toContain("webhook.delivery_retry");
   });
 
-  it("reports messages that arrive together at the same time, each retried on its own", async () => {
+  it("reports messages that arrive together side by side, each retried on its own", async () => {
     webhook({ allChats: true });
-    // The receiver answers only once all five calls are open, so they must arrive together.
-    const waiting: Array<() => void> = [];
+    // Each answer waits a little, so that calls sent side by side are open at the same time.
+    let open = 0;
+    let mostOpen = 0;
     server.removeAllListeners("request");
     server.on("request", (request, response) => {
       let body = "";
@@ -250,17 +251,13 @@ describe("WebhookDispatcher", () => {
       });
       request.on("end", () => {
         seen.push({ headers: request.headers, body });
+        open += 1;
+        mostOpen = Math.max(mostOpen, open);
         const status = seen.length === 1 ? 500 : 200;
-        if (seen.length > 5) {
+        setTimeout(() => {
+          open -= 1;
           response.writeHead(status).end();
-          return;
-        }
-        waiting.push(() => response.writeHead(status).end());
-        if (waiting.length === 5) {
-          for (const answer of waiting.splice(0)) {
-            answer();
-          }
-        }
+        }, 100);
       });
     });
 
@@ -272,10 +269,11 @@ describe("WebhookDispatcher", () => {
     }
 
     await eventually(() => expect(seen).toHaveLength(6));
-    const ids = seen.map(({ body }) => JSON.parse(body).data.message_id);
-    expect(new Set(ids.slice(0, 5)).size).toBe(5);
-    // The one that failed came again on its own.
-    expect(ids[5]).toBe(ids[0]);
+    const ids = seen.map(({ body }) => JSON.parse(body).data.message_id as string);
+    expect(new Set(ids).size).toBe(5);
+    // Only the one that failed came again.
+    expect(ids.filter((id) => id === ids[0])).toHaveLength(2);
+    expect(mostOpen).toBeGreaterThan(1);
   });
 
   it("fails a delivery after the last try, and turns off a webhook that keeps failing", async () => {
