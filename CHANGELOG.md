@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+**Update if you run 0.3:** run the update command. No setting changes. Clients see the new `mentions` input after they connect again.
+
 ### Added
 
 - `wa_send_message` tags people for real: list them in `mentions` and write `@<number>` in the text, and their name shows in blue and they are notified. In a group, `@<number>` of a member is tagged even without `mentions` (#125)
@@ -127,7 +131,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...v0.2.1
