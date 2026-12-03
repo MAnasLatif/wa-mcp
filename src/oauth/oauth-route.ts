@@ -281,28 +281,23 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
 
   /** What the owner chose, or why the choice is not complete. */
   const chosenGrant = (form: URLSearchParams): ClientGrant | string => {
-    const chosen = form.getAll("account");
-    const known = new Set(accounts.list().map(({ id }) => id));
-    const all = chosen.includes("all");
+    const chosen = [...new Set(form.getAll("account"))];
+    const known = accounts.list().map(({ id }) => id);
     const manage = form.get("manage") === "yes";
-    if (!all && (chosen.length === 0 || chosen.some((id) => !known.has(id)))) {
-      return "Choose at least one account, or all of them.";
-    }
-    // A manager can add accounts and remove any of them, so limiting it to some would mislead.
-    if (manage && !all) {
-      return "Managing accounts needs all accounts.";
+    // A manager can add accounts and remove any of them, so it gets all of them. With no
+    // account yet, the page offers none to choose, and the client gets those added later.
+    const all = manage || chosen.includes("all") || known.length === 0;
+    if (!all && (chosen.length === 0 || chosen.some((id) => !known.includes(id)))) {
+      return "Choose which WhatsApp it may use.";
     }
     const level = form.get("level");
     if (level !== "read" && level !== "write") {
-      return "Choose what the client may do.";
+      return "Choose whether it may only read, or also send.";
     }
-    const defaultAccount = form.get("default_account") || null;
-    if (
-      defaultAccount !== null &&
-      (!known.has(defaultAccount) || !(all || chosen.includes(defaultAccount)))
-    ) {
-      return "The default account must be one that the client may use.";
-    }
+    // The account it reads when it names none: the only one it can use, and otherwise none,
+    // so that it asks. The client can change it with wa_set_default_account.
+    const usable = all ? known : chosen;
+    const defaultAccount = usable.length === 1 ? (usable[0] ?? null) : null;
     return { accounts: all ? "all" : chosen, level, manage, defaultAccount };
   };
 

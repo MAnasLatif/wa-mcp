@@ -14,6 +14,7 @@ export interface ConsentView {
 const STYLE = `
 fieldset{border:0;padding:0;margin:20px 0 0}
 legend{font-weight:600;padding:0 0 4px}
+label.choice small{display:block;color:var(--muted);font-size:.85rem}
 `;
 
 function choice(
@@ -21,47 +22,58 @@ function choice(
   name: string,
   value: string,
   label: string,
-  checked: boolean,
+  options: { readonly checked?: boolean; readonly detail?: string; readonly required?: boolean },
 ): string {
-  return `<label class="choice"><input type="${type}" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""}><span>${escapeHtml(label)}</span></label>`;
+  const detail = options.detail === undefined ? "" : `<small>${escapeHtml(options.detail)}</small>`;
+  return `<label class="choice"><input type="${type}" name="${name}" value="${escapeHtml(value)}"${options.checked === true ? " checked" : ""}${options.required === true ? " required" : ""}><span>${escapeHtml(label)}${detail}</span></label>`;
 }
 
 /**
- * The page on which the owner decides what a client may do. The choices start with no account
- * and without managing, also when the client asks for it, so that nothing is shared and no
- * extra power is given by pressing Enter (#91).
+ * The accounts, chosen in one place. The only account is chosen already, since the other answer
+ * is to deny; with several, none is (#91, #120). The server works out the account that the
+ * client reads by default, so the page does not ask for it.
+ */
+function accountChoices(accounts: readonly AccountSummary[]): string {
+  if (accounts.length === 0) {
+    return `<p class="hint">No WhatsApp account is added yet. It may use the accounts that you add later.</p>`;
+  }
+  const [only] = accounts;
+  if (accounts.length === 1 && only !== undefined) {
+    return choice("checkbox", "account", only.id, only.name, { checked: true });
+  }
+  return `${accounts.map(({ id, name }) => choice("checkbox", "account", id, name, {})).join("")}${choice("checkbox", "account", "all", "All of them, and accounts added later", {})}`;
+}
+
+/**
+ * The page on which the owner decides what an app may do, in plain words. Reading and sending
+ * both start unchosen, so that the owner picks one, and managing stays unchosen under More
+ * options, also when the app asks for it, so that pressing Enter gives no extra power (#91).
  */
 export function consentPage(view: ConsentView, message?: string): string {
+  const name = escapeHtml(view.clientName);
   const notice =
     message === undefined ? "" : `<div class="notice" role="alert">${escapeHtml(message)}</div>`;
-  const accounts = view.accounts
-    .map(({ id, name }) => choice("checkbox", "account", id, name, false))
-    .join("");
-  const options = view.accounts
-    .map(({ id, name }) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`)
-    .join("");
   return page(
-    "Connect a client to WhatsApp",
-    `<h1>Connect ${escapeHtml(view.clientName)}?</h1>
-<p class="muted">An AI app wants to use your WhatsApp accounts. It chose this name itself. After your decision, your browser goes to <strong>${escapeHtml(view.redirectHost)}</strong>. Continue only if you just connected it yourself.</p>
+    "Connect an app to WhatsApp",
+    `<h1>Let ${name} use your WhatsApp?</h1>
+<p class="muted">Continue only if you are connecting ${name} yourself right now. Afterwards you go back to <strong>${escapeHtml(view.redirectHost)}</strong>.</p>
 ${notice}<form method="post" action="/oauth/authorize">
 <input type="hidden" name="request" value="${escapeHtml(view.requestId)}">
-<fieldset><legend>Accounts it may use</legend>
-${accounts}${choice("checkbox", "account", "all", "All accounts, also those added later", false)}</fieldset>
-<fieldset><legend>What it may do</legend>
-${choice("radio", "level", "read", "Read chats, contacts and files", !view.wantsWrite)}
-${choice("radio", "level", "write", "Read, send and change. Risky actions still need your approval each time", view.wantsWrite)}
-</fieldset>
-<fieldset><legend>Extra power (optional)</legend>
-${choice("checkbox", "manage", "yes", "Manage: add, sign in and remove WhatsApp accounts, manage webhooks, and disconnect other clients", false)}
-<p class="hint">${view.wantsManage ? "This app asks for it. " : ""}Allow it only for an app that you fully trust; most apps need only reading or sending.</p></fieldset>
-<fieldset><legend>Account that it reads when it names none</legend>
-<select name="default_account" aria-label="Default account for reading"><option value="">None</option>${options}</select></fieldset>
+<fieldset><legend>Which WhatsApp</legend>
+${accountChoices(view.accounts)}</fieldset>
+<fieldset><legend>What may it do?</legend>
+${choice("radio", "level", "read", "Only read", { detail: "Read chats, contacts and files. It cannot send anything.", required: true })}
+${choice("radio", "level", "write", "Read and send", { detail: "Also send and change messages. Deleting, writing to someone new or to many people still needs your approval each time." })}
+${view.wantsWrite ? `<p class="hint">${name} asks to send.</p>` : ""}</fieldset>
+<details${view.wantsManage ? " open" : ""}><summary>More options</summary>
+${choice("checkbox", "manage", "yes", "Also manage", { detail: "Add and remove WhatsApp accounts, webhooks and other connected apps. It then gets all accounts. Only for an app you fully trust." })}
+${view.wantsManage ? `<p class="hint">${name} asks for it. Most apps need only reading or sending.</p>` : ""}</details>
 <label for="password">Owner password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required>
+<p class="hint">The password set for this server.</p>
 <div class="actions">
 <button class="approve" type="submit" name="decision" value="approve">Allow</button>
-<button type="submit" name="decision" value="deny" formnovalidate>Deny</button>
+<button type="submit" name="decision" value="deny" formnovalidate>Don't allow</button>
 </div>
 </form>`,
     { style: STYLE },
@@ -71,7 +83,7 @@ ${choice("checkbox", "manage", "yes", "Manage: add, sign in and remove WhatsApp 
 /** For a request that must not be answered with a redirect, because its target is not trusted. */
 export function oauthErrorPage(message: string): string {
   return page(
-    "Connect a client to WhatsApp",
-    `<h1>This client cannot be connected</h1><p>${escapeHtml(message)}</p>`,
+    "Connect an app to WhatsApp",
+    `<h1>This app cannot be connected</h1><p>${escapeHtml(message)}</p>`,
   );
 }
