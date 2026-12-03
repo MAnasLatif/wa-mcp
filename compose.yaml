@@ -13,7 +13,7 @@
 services:
   wa-mcp:
     # The latest release by default. Pin a version with IMAGE, such as
-    # ghcr.io/manaslatif/wa-mcp:0.3.0.
+    # ghcr.io/manaslatif/wa-mcp:0.3.1.
     image: ${IMAGE:-ghcr.io/manaslatif/wa-mcp:latest}
     env_file: .env
     ports:

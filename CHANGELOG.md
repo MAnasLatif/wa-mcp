@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+**Update if you run 0.3.0:** run the update command. Nothing else changes. To give an app that can only read the right to send, connect it again and choose **Read and send**.
+
 ### Added
 
 - The skill `wa-mcp-setup`, with which any AI assistant sets up the server for the user: it asks plain questions, deploys the published image on a cloud server or the user's computer, connects WhatsApp and the user's AI apps with test prompts, and answers later questions about the server. Install it with `npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g` (#116)
@@ -119,7 +123,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.1.0...v0.2.0
