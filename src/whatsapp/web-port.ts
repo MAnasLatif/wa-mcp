@@ -337,6 +337,7 @@ export type WebContent =
 export interface WebSendOptions {
   caption?: string;
   quotedMessageId?: string;
+  mentions?: string[];
   sendMediaAsDocument?: boolean;
   sendAudioAsVoice?: boolean;
   sendMediaAsSticker?: boolean;
@@ -483,6 +484,10 @@ export class WebPort implements WhatsAppPort {
       // Waits until WhatsApp's server took the message, so that a result means it was sent.
       waitUntilMsgSent: true,
       ...(request.replyTo === undefined ? {} : { quotedMessageId: request.replyTo }),
+      // Without this list, WhatsApp shows @<number> as plain text and notifies nobody.
+      ...(request.mentions === undefined || request.mentions.length === 0
+        ? {}
+        : { mentions: [...request.mentions] }),
     };
     let content: WebContent;
     const { file, poll, event, location, contactIds } = request;

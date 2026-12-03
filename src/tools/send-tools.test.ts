@@ -99,6 +99,108 @@ describe("send tools", () => {
     expect(logs).not.toContain("Salam");
   });
 
+  it("tags the given contacts, also in a reply", async () => {
+    const { id, port } = await connected();
+
+    await call("wa_send_message", {
+      account_id: id,
+      chat_id: "120@g.us",
+      text: "@923001234567 test",
+      reply_to_message_id: MESSAGE,
+      mentions: ["923001234567@c.us"],
+    });
+
+    expect(port.sent).toEqual([
+      {
+        chatId: "120@g.us",
+        text: "@923001234567 test",
+        replyTo: MESSAGE,
+        mentions: ["923001234567@c.us"],
+      },
+    ]);
+  });
+
+  it("refuses a mention that is not a contact ID", async () => {
+    const { id, port } = await connected();
+
+    const result = await call("wa_send_message", {
+      account_id: id,
+      chat_id: "120@g.us",
+      text: "@923001234567 test",
+      mentions: ["923001234567"],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(port.sent).toEqual([]);
+  });
+
+  it("tags members named in a group message without mentions, and only members", async () => {
+    const { id, port } = await connected();
+    port.chats = [
+      chat("120@g.us", {
+        name: "Family",
+        group: {
+          description: "",
+          createdAt: null,
+          members: [
+            { id: "923001234567@c.us", isAdmin: false, isOwner: false },
+            { id: "923007654321@c.us", isAdmin: true, isOwner: false },
+          ],
+        },
+      }),
+    ];
+
+    await call("wa_send_message", {
+      account_id: id,
+      chat_id: "120@g.us",
+      text: "@923001234567 and @923111111111, mail me at a@923007654321.com",
+    });
+
+    expect(port.sent[0]?.mentions).toEqual(["923001234567@c.us"]);
+  });
+
+  it("sends plain text when no tag can be built", async () => {
+    const { id, port } = await connected();
+
+    await call("wa_send_message", { account_id: id, chat_id: "1@c.us", text: "@923001234567" });
+    await call("wa_send_message", { account_id: id, chat_id: "120@g.us", text: "@923001234567" });
+
+    expect(port.sent.map((request) => "mentions" in request)).toEqual([false, false]);
+  });
+
+  it("still sends when the group members cannot be read", async () => {
+    const { id, port } = await connected();
+    port.getChat = async () => {
+      throw new Error("Evaluation failed");
+    };
+
+    const result = await call("wa_send_message", {
+      account_id: id,
+      chat_id: "120@g.us",
+      text: "@923001234567 hi",
+    });
+
+    expect(result.data).toMatchObject({ status: "sent" });
+    expect(port.sent[0]).not.toHaveProperty("mentions");
+    expect(logs).toContain("send.mentions_unknown");
+  });
+
+  it("treats the same text with other mentions as a new message", async () => {
+    const { id, port } = await connected();
+    const message = { account_id: id, chat_id: "120@g.us", text: "@923001234567 hi" };
+
+    await call("wa_send_message", { ...message, mentions: ["923001234567@c.us"] });
+    const untagged = await call("wa_send_message", message);
+    const repeated = await call("wa_send_message", { ...message, mentions: ["923001234567@c.us"] });
+
+    expect(untagged.data).toMatchObject({ status: "sent" });
+    expect(repeated).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("already sent"),
+    });
+    expect(port.sent).toHaveLength(2);
+  });
+
   it("sends to a group, which is one chat", async () => {
     const { id, port } = await connected();
 
