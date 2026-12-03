@@ -32,4 +32,4 @@ On a cloud server, also `docker compose logs --tail 100 caddy`. `curl http://127
 | A number shows `signed_out` | It was removed on the phone, or the phone was offline about 14 days. Connect it again and scan a new code |
 | The log warns about `browser.sandbox` | The machine does not allow the browser's sandbox. The server still works, less isolated. Check that `chromium-seccomp.json` belongs to the same release |
 
-If none fits, show the user the error line, without secrets, and search or open an issue at <https://github.com/MAnasLatif/wa-mcp/issues>. The README's [Troubleshooting](https://github.com/MAnasLatif/wa-mcp#troubleshooting) section has the latest list.
+If none fits, or the fix does not help, tell the user what you found and offer to report it to the project, as [report-issue.md](report-issue.md) says. The README's [Troubleshooting](https://github.com/MAnasLatif/wa-mcp#troubleshooting) section has the latest list.

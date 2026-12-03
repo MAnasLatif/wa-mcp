@@ -34,6 +34,7 @@ Most users are not technical. **The user must never be confused about what is ha
 7. **Warn before the first number.** Before the user links a number, tell them: the server uses an unofficial WhatsApp Web library, WhatsApp may block a number that uses it, so use a number they can afford to lose. Wait for them to say they understand.
 8. **Confirm anything that deletes**, such as `docker compose down --volumes`, deleting a server or removing an account.
 9. **When you cannot do a step** because you have no terminal or no access, guide the user through it on screen, click by click.
+10. **Never leave a user stuck.** When a problem stays after troubleshooting, offer to report it to the project, so that its developers can fix it, as [references/report-issue.md](references/report-issue.md) says. Send nothing without the user's yes.
 
 ## Reference files
 
@@ -47,6 +48,7 @@ Read only the file that you need, when you need it. If this skill was given to y
 | [references/faq.md](references/faq.md) | The user asks how something works, or why |
 | [references/maintain.md](references/maintain.md) | Update, backup, restore, move, more accounts, change a secret, remove |
 | [references/troubleshooting.md](references/troubleshooting.md) | Something does not work |
+| [references/report-issue.md](references/report-issue.md) | A problem stays unsolved, or the user wants a feature: report it to the project, or for the user |
 
 ## Step 1: Ask what the user needs
 
@@ -174,4 +176,4 @@ Finish with a short summary that the user can keep:
 - What to do next: connect more apps, link more numbers, or add a webhook.
 - That they can ask you anything about the server later, such as "how do I update it" or "what is a webhook".
 
-Offer to connect another AI app now. If the user later asks about the server, answer from [references/faq.md](references/faq.md) and the other reference files, in the same plain way.
+Offer to connect another AI app now. If the user later asks about the server, answer from [references/faq.md](references/faq.md) and the other reference files, in the same plain way. If something breaks that you cannot fix, offer to report it to the project.

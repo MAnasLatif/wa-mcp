@@ -50,7 +50,7 @@ On a Team or Enterprise plan, an owner adds the connector under **Organization s
 
 ## ChatGPT
 
-ChatGPT accepts no access token, so it needs the owner password and a public `https://` address. Guide the user to add a custom MCP server, or connector, with the URL `https://wa.example.com/mcp` and OAuth. Where this setting is, and whether their plan may use tools that write, changes often: open <https://developers.openai.com/api/docs/guides/developer-mode> and give the user the current steps. ChatGPT was not yet tested with this server, so tell the user, and report problems at <https://github.com/MAnasLatif/wa-mcp/issues>.
+ChatGPT accepts no access token, so it needs the owner password and a public `https://` address. Guide the user to add a custom MCP server, or connector, with the URL `https://wa.example.com/mcp` and OAuth. Where this setting is, and whether their plan may use tools that write, changes often: open <https://developers.openai.com/api/docs/guides/developer-mode> and give the user the current steps. ChatGPT was not yet tested with this server, so tell the user, and offer to report any problem to the project ([report-issue.md](report-issue.md)).
 
 ## Other apps
 
