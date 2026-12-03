@@ -8,6 +8,7 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 - The skill `wa-mcp-setup`, with which any AI assistant sets up the server for the user: it asks plain questions, deploys the published image on a cloud server or the user's computer, connects WhatsApp and the user's AI apps with test prompts, and answers later questions about the server. Install it with `npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g` (#116)
 - The README starts with how to set up with an AI assistant (#116)
+- The setup skill helps users report a problem, a wish or a question to the project, without private data, and reports it for them from their own GitHub account when it is connected and they agree (#118)
 
 ## [0.3.0] - 2026-12-02
 

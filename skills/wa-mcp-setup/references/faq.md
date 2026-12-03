@@ -115,5 +115,5 @@ Yes, with a backup and a restore ([maintain.md](maintain.md)). Never run both at
 **What is not supported?**
 Buttons and lists, communities, voice and video calls, automatic replies by the server itself, statuses with media, and changing or canceling events. A change to WhatsApp Web can break a feature until the library is updated.
 
-**Where do I report a problem or ask for help?**
-At <https://github.com/MAnasLatif/wa-mcp/issues>. Never include secrets, phone numbers or message content.
+**Where do I report a problem, ask for a feature, or ask for help?**
+On the project's GitHub page, <https://github.com/MAnasLatif/wa-mcp/issues>, where its developers read and fix reports. I can write the report for you, without your private data, and send it for you if your GitHub is connected ([report-issue.md](report-issue.md)). Security problems are reported privately instead.

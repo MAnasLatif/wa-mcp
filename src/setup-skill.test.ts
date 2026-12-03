@@ -71,6 +71,21 @@ describe("the setup skill", () => {
     expect(read(`${SKILL}/references/local.md`)).toContain(`image: ${image}`);
   });
 
+  it("names only issue forms that exist, with their fields", () => {
+    const guide = read(`${SKILL}/references/report-issue.md`);
+    const forms = [...new Set([...guide.matchAll(/`(\w+\.yml)`/g)].map((match) => match[1]))];
+
+    expect(forms).toEqual(["bug.yml", "feature.yml", "question.yml"]);
+    for (const form of forms) {
+      const fields = [...read(`.github/ISSUE_TEMPLATE/${form}`).matchAll(/^ {4}id: (\w+)$/gm)]
+        .map((match) => match[1])
+        .filter((field) => field !== "checks");
+      for (const field of fields) {
+        expect(guide).toContain(`\`${field}\``);
+      }
+    }
+  });
+
   it("is offered at the top of the README with its install command", () => {
     const readme = read("README.md");
     const install = "npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup";
