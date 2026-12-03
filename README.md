@@ -13,7 +13,7 @@
 [![Node.js](https://img.shields.io/badge/node-26-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/github/license/MAnasLatif/wa-mcp)](LICENSE)
 
-[Quick start](#quick-start) · [Features](#features) · [Tools](#tools) · [Webhooks](#webhooks) · [Docs](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+[Set up with your AI](#set-up-with-your-ai) · [Quick start](#quick-start) · [Features](#features) · [Tools](#tools) · [Webhooks](#webhooks) · [Docs](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -23,8 +23,29 @@
 > [!WARNING]
 > This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
 
+## Set up with your AI
+
+**The easiest way to set up: give the setup skill to your AI assistant, and it sets up everything for you.** You do not need to know servers or Docker. The assistant asks a few plain questions, then runs the server on a cloud server or on your own computer, connects WhatsApp and your AI apps, and tests them with you. Later, ask it anything about the server, such as how to connect another app, what webhooks are for, or how to update.
+
+1. Install the skill. Run this in a terminal, or ask your assistant to run it:
+
+   ```bash
+   npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g
+   ```
+
+2. Ask your assistant:
+
+   > Set up the WhatsApp MCP server for me.
+
+Your assistant cannot install skills? Paste this instead:
+
+> Read https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/skills/wa-mcp-setup/SKILL.md and follow it to set up the WhatsApp MCP server for me.
+
+An assistant that can run commands, such as Claude Code, Codex or Cursor, does the setup itself. A chat-only assistant guides you step by step instead. The owner password, which approves risky actions, stays with you: the assistant offers you to set it yourself, so that it never sees it. The skill is published on [skills.sh](https://skills.sh), and lives in [skills/wa-mcp-setup](skills/wa-mcp-setup/SKILL.md). To do it by hand, follow the [Quick start](#quick-start).
+
 ## Contents
 
+- [Set up with your AI](#set-up-with-your-ai)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
@@ -689,6 +710,8 @@ docs/
   ARCHITECTURE.md      Design, deployment and recovery
   USERFLOW.md          Owner and client journeys
 assets/                The logo, and copies of it resized for icons and pages
+skills/
+  wa-mcp-setup/        Skill with which an AI assistant sets up the server and answers questions
 src/
   accounts/            Life cycle of each account, without a browser
   approvals/           Approval requests and the approval page
