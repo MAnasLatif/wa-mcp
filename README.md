@@ -18,7 +18,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Version 0.3, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code and Codex with OAuth. The sign-in page and webhooks were tested with a real phone and Claude Code. ChatGPT was not tested yet. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
+> **Version 0.3, early development.** Reading, sending, files, groups, channels and statuses were tested with a real account. Claude Desktop was tested with the access token, and Claude Code, Codex and ChatGPT with OAuth. The sign-in page and webhooks were tested with a real phone and Claude Code. Progress is tracked in the [issues](https://github.com/MAnasLatif/wa-mcp/issues).
 
 > [!WARNING]
 > This project uses [whatsapp-web.js](https://wwebjs.dev), an unofficial library. It is not affiliated with or endorsed by WhatsApp or Meta, and WhatsApp may block a number that uses it. Do not test with a number you cannot afford to lose.
@@ -298,7 +298,7 @@ With the access token instead, add `bearer_token_env_var = "WA_MCP_TOKEN"` and s
 
 **ChatGPT** accepts no access token. Add a custom MCP server with the URL and OAuth. Where that is, and whether your plan may use tools that write, changes: see [OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode).
 
-Claude Desktop with the access token, and Claude Code and Codex with OAuth, were tried with this server; ChatGPT not yet ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)). The steps for the others come from their own guides.
+Claude Desktop with the access token, and Claude Code, Codex and ChatGPT with OAuth, were tried with this server ([#25](https://github.com/MAnasLatif/wa-mcp/issues/25)). ChatGPT was connected on chatgpt.com and then sent messages from its mobile app. On the page that allows it, choose **Read and send**, since ChatGPT does not ask for it. The steps for the others come from their own guides.
 
 On the page where you allow a client, choose only what it needs: reading, or reading and sending. **Manage** is never chosen for you; give it only to a client that you fully trust.
 
