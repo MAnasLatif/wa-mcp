@@ -10,6 +10,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 - The README starts with how to set up with an AI assistant (#116)
 - The setup skill helps users report a problem, a wish or a question to the project, without private data, and reports it for them from their own GitHub account when it is connected and they agree (#118)
 
+### Changed
+
+- The page that allows an app uses plain words and asks for the accounts in one place. It no longer chooses reading by itself, so the owner picks reading or sending, chooses the only account in advance, moves Manage under More options with all accounts, and sets the account read by default without asking (#120)
+
 ## [0.3.0] - 2026-12-02
 
 **Update if you run 0.2:** run `docker compose pull && docker compose up --detach`; behind your own nginx, `docker compose pull wa-mcp && docker compose up --detach wa-mcp`. The accounts and clients stay, and no setting changed. Clients see the new tools after they connect again.

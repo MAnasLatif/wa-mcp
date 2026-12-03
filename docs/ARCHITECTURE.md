@@ -514,7 +514,7 @@ sequenceDiagram
 | `/oauth/revoke` | RFC 7009 |
 
 - A code lasts one minute, an access token one hour, and a refresh token 30 days from its last use. A refresh token is replaced on every use. Codes and access tokens live only in memory, so after a restart a client refreshes.
-- The owner chooses the accounts, reading or also sending and changing, managing, and the default account for reading. Nothing is chosen in advance but reading. Managing needs all accounts, because it can add and remove any.
+- The owner chooses the accounts in one place, reading or also sending and changing, and, under More options, managing. Only an account that is the only one is chosen in advance; reading and sending wait for the owner's choice. Managing gives all accounts, because it can add and remove any. The server sets the default account for reading to the only account that the client can use, and to none when it can use several (D44).
 - Every request builds its tools anew for its client, from what the owner allows at that moment, so a change or a revocation counts at once.
 - Reading tools use the client's default account when `account_id` is left out. Sending and changing always name it.
 - Removing an account takes it from every client. A client that loses its last account has none, and never all.

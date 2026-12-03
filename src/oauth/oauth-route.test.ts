@@ -366,19 +366,25 @@ describe("OAuth", () => {
 
     expect(html).toContain("&lt;b onclick=&quot;x&quot;&gt;Evil&lt;/b&gt;");
     expect(html).toContain("127.0.0.1:9");
-    expect(html).not.toMatch(/type="checkbox"[^>]* checked/);
-    expect(html).toMatch(/value="read" checked/);
+    // With two accounts nothing is chosen, and reading or sending is left to the owner (#120).
+    expect(html).not.toMatch(/ checked/);
+    expect(html).toMatch(/value="read" required/);
+    expect(html).not.toContain("default_account");
     const policy = response.headers.get("content-security-policy");
     expect(policy).toContain("form-action 'self' http://127.0.0.1:9;");
     expect(policy).toContain("frame-ancestors 'none'");
-    const wide = await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write" }));
-    expect(await wide.text()).toMatch(/value="write" checked/);
+    const wide = await (
+      await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write" }))
+    ).text();
+    expect(wide).not.toMatch(/ checked/);
+    expect(wide).toContain("asks to send.");
     // Managing is never chosen for the owner, also when the client asks for it.
     const managing = await (
       await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write wa.manage" }))
     ).text();
-    expect(managing).not.toMatch(/name="manage" value="yes" checked/);
-    expect(managing).toContain("This app asks for it.");
+    expect(managing).not.toMatch(/ checked/);
+    expect(managing).toContain("<details open>");
+    expect(managing).toContain("asks for it.");
   });
 
   it("sends a denial back without a password, and forgets the request", async () => {
@@ -420,16 +426,6 @@ describe("OAuth", () => {
       [
         ["account", work],
         ["level", "admin"],
-      ],
-      [
-        ["account", work],
-        ["level", "read"],
-        ["manage", "yes"],
-      ],
-      [
-        ["account", work],
-        ["level", "read"],
-        ["default_account", home],
       ],
     ] as [string, string][][]) {
       const response = await decide(request, allow(...choices));
@@ -545,11 +541,7 @@ describe("OAuth", () => {
   });
 
   it("gives a reading client only its accounts, and no tool that sends or manages", async () => {
-    const { access } = await connect(
-      ["account", work],
-      ["level", "read"],
-      ["default_account", work],
-    );
+    const { access } = await connect(["account", work], ["level", "read"]);
     const client = await mcp(access);
     const names = (await client.listTools()).tools.map(({ name }) => name);
 
@@ -584,11 +576,7 @@ describe("OAuth", () => {
   });
 
   it("sends only from its accounts, and never from the default account by itself", async () => {
-    const { access } = await connect(
-      ["account", work],
-      ["level", "write"],
-      ["default_account", work],
-    );
+    const { access } = await connect(["account", work], ["level", "write"]);
     const client = await mcp(access);
     const message = { chat_id: "1@c.us", text: "Hi" };
 
@@ -601,6 +589,31 @@ describe("OAuth", () => {
     ).toBe("sent");
     expect((ports.get(home) as FakePort).sent).toEqual([]);
     expect((ports.get(work) as FakePort).sent).toHaveLength(1);
+  });
+
+  it("gives a manager all accounts, and reads by default only the one account it can use", async () => {
+    const manager = await mcp(
+      (await connect(["account", work], ["level", "read"], ["manage", "yes"])).access,
+    );
+    const managed = await call(manager, "wa_list_accounts");
+    expect(managed.data["accounts"]).toHaveLength(2);
+    expect(managed.data["default_account_id"]).toBeNull();
+
+    // A repeated account counts once, and a default account sent by the form is ignored.
+    const reader = await mcp(
+      (
+        await connect(
+          ["account", home],
+          ["account", home],
+          ["level", "read"],
+          ["default_account", work],
+        )
+      ).access,
+    );
+    expect((await call(reader, "wa_list_accounts")).data).toMatchObject({
+      accounts: [{ id: home }],
+      default_account_id: home,
+    });
   });
 
   it("keeps each client's default account apart", async () => {
