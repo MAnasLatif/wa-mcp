@@ -4,6 +4,15 @@ The journeys of the owner and of a client that calls the server. Requirements ar
 
 Every journey is implemented. What was tried with which client is in the README and in [#25](https://github.com/MAnasLatif/wa-mcp/issues/25).
 
+## Set up with an AI assistant
+
+1. The owner installs the skill `wa-mcp-setup`, with `npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g`, or gives the assistant the link to its `SKILL.md`, and asks it to set up the server.
+2. The assistant asks one question at a time: a cloud server or this computer, which AI apps, how many numbers, whether the owner can use a terminal, and for a cloud server the provider and the domain. It repeats the plan with any cost, and waits for a yes.
+3. On a cloud server, it creates the machine with the provider's signed-in CLI, or guides the owner through the provider's console, then installs Docker and the release files over SSH. On this computer, it runs only the server, without Caddy, at `http://localhost:3000`.
+4. It creates the access token into `.env` without showing it. It explains the owner password, and first offers the owner to set it in their own terminal; only if the owner cannot or does not want to, and agrees, it sets it from the chat.
+5. It starts the server as in "Start the server" and checks the health. Then it connects the owner's AI apps, guides the sign-in of the first number, and gives two or three test prompts.
+6. Later, the owner asks the same assistant how to connect another app, add a webhook, catch replies, update or back up, and it answers from the skill.
+
 ## Start the server
 
 1. On a server with Docker and a domain, the owner downloads `compose.yaml`, `chromium-seccomp.json` and `env.example` from the latest release, the last one as `.env`, and fills it in.

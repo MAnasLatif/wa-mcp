@@ -4,6 +4,11 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- The skill `wa-mcp-setup`, with which any AI assistant sets up the server for the user: it asks plain questions, deploys the published image on a cloud server or the user's computer, connects WhatsApp and the user's AI apps with test prompts, and answers later questions about the server. Install it with `npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g` (#116)
+- The README starts with how to set up with an AI assistant (#116)
+
 ## [0.3.0] - 2026-12-02
 
 **Update if you run 0.2:** run `docker compose pull && docker compose up --detach`; behind your own nginx, `docker compose pull wa-mcp && docker compose up --detach wa-mcp`. The accounts and clients stay, and no setting changed. Clients see the new tools after they connect again.
