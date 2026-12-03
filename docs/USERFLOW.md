@@ -24,7 +24,7 @@ Every journey is implemented. What was tried with which client is in the README 
 
 1. The owner adds the address of the server to an MCP client.
 2. The client registers itself and opens the consent page in the owner's browser. A client that cannot use OAuth sends the static token instead, and steps 3 and 4 do not apply.
-3. The owner checks the client's name and address, chooses its accounts, what it may do and the account it reads by default, and allows it with the owner password, or denies it.
+3. The owner checks the app's name and address, chooses its accounts and whether it may only read or also send, and allows it with the owner password, or denies it. With one account, that account is chosen already.
 4. The client gets its own tokens, sees only the tools it may use, and renews its tokens by itself.
 5. The owner asks a managing client to list or disconnect clients. A disconnected client must ask again.
 

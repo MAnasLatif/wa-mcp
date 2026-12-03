@@ -96,7 +96,7 @@ Follow [clients.md](clients.md), and give the test prompts at the end.
 Yes, through an AI app on the phone that supports MCP connectors, such as the Claude app after you add the connector on claude.ai. The server must be on a cloud server or behind a tunnel.
 
 **A tool is missing in my app.**
-You did not allow it for that app. Connect the app again and choose more, such as **reading and sending** or **Manage**.
+You did not allow it for that app. Connect the app again and choose more, such as **Read and send**, or **Also manage** under **More options**.
 
 **How do I disconnect an app?**
 See **Disconnect an app** in [clients.md](clients.md).
