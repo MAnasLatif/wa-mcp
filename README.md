@@ -506,7 +506,7 @@ The server has 79 tools, in eight groups. Open a group to see its tools.
 
 | Tool | What it does |
 |---|---|
-| `wa_send_message` | Sends a text, optionally as a reply, to a chat the account already has |
+| `wa_send_message` | Sends a text, optionally as a reply and with @mentions, to a chat the account already has |
 | `wa_send_file` | Sends an image, video, audio, document or sticker up to 16 MB |
 | `wa_react_to_message` | Adds or removes a reaction |
 | `wa_edit_message` | Changes the text of one of the account's own messages |

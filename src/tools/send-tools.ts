@@ -5,10 +5,11 @@ import type { ChatChanges } from "../accounts/whatsapp-port.js";
 import type { Logger } from "../logging/logger.js";
 import { safeFileName } from "../media/media-response.js";
 import type { ApprovedContacts } from "../sending/approved-contacts.js";
+import { mentionsFor } from "../sending/mentions.js";
 import { type SendJournal, sendKey } from "../sending/send-journal.js";
 import { existingChat, sendOnce } from "../sending/send-rules.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
-import { accountId, chatId, messageId } from "./schemas.js";
+import { accountId, chatId, contactId, messageId } from "./schemas.js";
 import { jsonResult, runTool } from "./tool-result.js";
 
 /** WhatsApp sends ordinary files up to 16 MB. */
@@ -50,6 +51,8 @@ export function registerSendTools(
         title: "Send a WhatsApp message",
         description:
           "Sends a text message to a chat that the account already has, optionally as a reply. " +
+          "To tag people, write @<number> in the text and list them in mentions. " +
+          "In a group, @<number> of a member is tagged even without mentions. " +
           "Before calling, show the owner the account, the chat and the exact text. " +
           "The same text to the same chat is refused for 10 minutes unless allow_repeat is true.",
         inputSchema: z.strictObject({
@@ -57,6 +60,13 @@ export function registerSendTools(
           chat_id: chatId,
           text: text.describe("The message, exactly as it should arrive"),
           reply_to_message_id: replyTo,
+          mentions: z
+            .array(contactId)
+            .max(50)
+            .optional()
+            .describe(
+              "Contact IDs to tag, e.g. 923001234567@c.us. The text must also contain @<number> for each one.",
+            ),
           allow_repeat: allowRepeat,
         }),
         annotations: SENDS,
@@ -69,12 +79,21 @@ export function registerSendTools(
             input.chat_id,
             contacts.labelOf(input.account_id, input.chat_id),
           );
+          const mentions = await mentionsFor(
+            port,
+            logger,
+            input.chat_id,
+            input.text,
+            input.mentions,
+          );
           const key = sendKey([
             input.account_id,
             input.chat_id,
             input.text,
             undefined,
             input.reply_to_message_id,
+            // Only when there are tags, so that keys of untagged messages stay as they were.
+            ...(mentions === undefined ? [] : [mentions.join(",")]),
           ]);
           const sent = await sendOnce(port, journal, key, input.allow_repeat, {
             chatId: input.chat_id,
@@ -82,6 +101,7 @@ export function registerSendTools(
             ...(input.reply_to_message_id === undefined
               ? {}
               : { replyTo: input.reply_to_message_id }),
+            ...(mentions === undefined ? {} : { mentions }),
           });
           return jsonResult({
             status: "sent",

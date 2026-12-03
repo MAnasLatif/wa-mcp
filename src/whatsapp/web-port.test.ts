@@ -476,6 +476,28 @@ describe("WebPort", () => {
     });
   });
 
+  it("tags the mentioned contacts, also in a reply", async () => {
+    const sendMessage = vi.fn(async () => webMessage({ fromMe: true }));
+    const port = new WebPort(reader({ sendMessage }));
+
+    await port.send({
+      chatId: "120@g.us",
+      text: "@923001234567 test",
+      replyTo: "false_120@g.us_Q",
+      mentions: ["923001234567@c.us"],
+    });
+    await port.send({ chatId: "120@g.us", text: "No tags", mentions: [] });
+
+    expect(sendMessage).toHaveBeenNthCalledWith(1, "120@g.us", "@923001234567 test", {
+      waitUntilMsgSent: true,
+      quotedMessageId: "false_120@g.us_Q",
+      mentions: ["923001234567@c.us"],
+    });
+    expect(sendMessage).toHaveBeenNthCalledWith(2, "120@g.us", "No tags", {
+      waitUntilMsgSent: true,
+    });
+  });
+
   it.each([
     ["document", { sendMediaAsDocument: true }],
     ["voice_note", { sendAudioAsVoice: true }],

@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `wa_send_message` tags people for real: list them in `mentions` and write `@<number>` in the text, and their name shows in blue and they are notified. In a group, `@<number>` of a member is tagged even without `mentions` (#125)
+
 ## [0.3.1] - 2026-12-03
 
 **Update if you run 0.3.0:** run the update command. Nothing else changes. To give an app that can only read the right to send, connect it again and choose **Read and send**.

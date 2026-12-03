@@ -148,6 +148,8 @@ export interface SendRequest {
   readonly contactIds?: readonly string[];
   /** The ID of the message that this one replies to. */
   readonly replyTo?: string;
+  /** Contacts tagged in the text; the text holds @<number> for each. */
+  readonly mentions?: readonly string[];
 }
 
 export interface SentMessage {
