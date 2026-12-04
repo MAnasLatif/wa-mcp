@@ -172,6 +172,22 @@ describe("AccountManager", () => {
       expect(heard).toEqual([`${id}:one`, `${id}:two`]);
     });
 
+    it("never passes on the server's security messages, also to a webhook of all chats", async () => {
+      const heard: string[] = [];
+      manager = withListener((_accountId, body) => heard.push(body));
+      const { id } = manager.add("Personal");
+      await manager.connect(id);
+      manager.security.hideMessage(id, "false_1@c.us_secret");
+      const marker = "#a1b2c3d4e5f6";
+      manager.security.hideMarker(id, marker);
+
+      session().events.onMessage(received("secret"));
+      session().events.onMessage(received(`code ${marker}`));
+      session().events.onMessage(received("visible"));
+
+      expect(heard).toEqual(["visible"]);
+    });
+
     it("keeps the session working when the listener fails", async () => {
       manager = withListener(() => {
         throw new Error("listener");
@@ -542,7 +558,9 @@ describe("AccountManager", () => {
     expect(() => manager.port(id)).toThrow("not connected");
 
     session().events.onReady();
-    expect(manager.port(id)).toBe(session().port);
+    // Tools get the shielded port; only the server's own messages use the port itself.
+    expect(manager.port(id)).not.toBe(session().port);
+    expect(manager.ownerPort(id)).toBe(session().port);
 
     await manager.disconnect(id);
     expect(() => manager.port(id)).toThrow("not connected");
