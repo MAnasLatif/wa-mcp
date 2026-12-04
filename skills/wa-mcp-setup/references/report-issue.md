@@ -76,7 +76,7 @@ What should happen.
 
 ### Environment
 
-- Version: 0.5.0
+- Version: 0.6.0
 - Hosting: Hetzner Cloud, 2 GB, Ubuntu 24.04
 - Docker: 29.1, Compose 2.40
 - MCP client: Claude Desktop, signed in
