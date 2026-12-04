@@ -29,7 +29,7 @@ interface Entry {
 /**
  * One-time links to the page on which the owner adds or changes a webhook. A link names nothing
  * about the account, and stops working when it expires, after it was used, or after too many
- * wrong passwords.
+ * wrong PINs.
  */
 export class SetupLinks {
   readonly #entries = new Map<string, Entry>();

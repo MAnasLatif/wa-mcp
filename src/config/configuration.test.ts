@@ -55,7 +55,6 @@ describe("loadConfiguration", () => {
       CHROME_PATH: "relative/path",
       CHROME_SANDBOX: "maybe",
       DATA_DIRECTORY: "relative/path",
-      OWNER_PASSWORD: "old",
     };
 
     expect(loadConfiguration(variables)).not.toHaveProperty("keepAwake");
@@ -65,7 +64,6 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables)).not.toHaveProperty("chromePath");
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeSandbox");
     expect(loadConfiguration(variables)).not.toHaveProperty("dataDirectory");
-    expect(loadConfiguration(variables)).not.toHaveProperty("ownerPassword");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
   });
 
