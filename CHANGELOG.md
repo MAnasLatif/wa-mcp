@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-05
+
+**Update if you run 0.6.0:** run the update command. Nothing else changes.
+
 ### Fixed
 
 - The webhook page says "1 chosen chat" instead of "1 chosen chats" (#148)
@@ -164,7 +168,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...v0.4.0
