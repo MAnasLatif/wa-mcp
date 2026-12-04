@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SECURITY_PREFIX } from "../accounts/security-messages.js";
 import type { SessionEvents } from "../accounts/session.js";
 import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
 import { createLogger } from "../logging/logger.js";
@@ -143,6 +144,27 @@ describe("read tools", () => {
       isError: true,
       text: expect.stringContaining("no chat with this ID"),
     });
+  });
+
+  it("never shows the server's security messages in the owner's own chat", async () => {
+    const { id, port } = await connected();
+    port.chats = [chat("999@c.us", { name: "You" })];
+    const pin = {
+      ...message("999@c.us", 1, `${SECURITY_PREFIX}: PIN 482913 to add a webhook`),
+      id: "true_999@c.us_PIN1",
+      fromMe: true,
+    };
+    port.messages.set("999@c.us", [pin, message("999@c.us", 2, "Note")]);
+
+    const read = await call("wa_read_messages", { account_id: id, chat_id: "999@c.us" });
+    const found = await call("wa_search_messages", { account_id: id, query: "482913" });
+    const details = await call("wa_get_message_details", { account_id: id, message_id: pin.id });
+
+    expect(read.text).not.toContain("482913");
+    expect(read.text).toContain("Note");
+    expect(found.text).not.toContain("482913");
+    expect(details).toMatchObject({ isError: true });
+    expect(details.text).not.toContain("482913");
   });
 
   it("reads the latest messages first, oldest first within a page, and pages back", async () => {

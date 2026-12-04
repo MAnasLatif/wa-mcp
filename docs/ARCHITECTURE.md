@@ -148,13 +148,16 @@ A client holds the token. It may be compromised, or instructed by a received mes
 
 | Threat | Protection | Tests |
 |---|---|---|
-| Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need the owner password on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
+| Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need a PIN from the owner's own chat, or the owner password without a reachable account, on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
 | Guessing the owner password | Five wrong passwords lock a request and all requests, for 15 minutes, then twice as long each time, up to a day. It is kept only as a scrypt hash. A password of 4 to 200 characters is used; one that breaks a rule, or equals the token, switches approvals and OAuth off, and the server keeps running | `approval-store.test.ts`, `configuration.test.ts` |
 | A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
 | A misled client writes to strangers through an approved contact | Only the owner password approves a contact, for one account, and the page lists every number. The approval covers that contact alone, and clients can only take it back. **Accepted:** after approval, messages to that contact rely on the client's own prompt, like an existing chat | `approval-tools.test.ts`, `approved-contacts.test.ts` |
 | Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
 | A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
 | Using an account or an action that the owner did not allow | The guard in `src/server/tool-guard.ts` is the only place that decides. A tool that the client may not use does not exist for it, and every `account_id` is checked before the tool runs. A tool that is not marked counts as a change | `tool-guard.test.ts`, `oauth-route.test.ts` |
+| A client with browser tools opens an owner link itself, for example after a prompt injection | Its result says `human_only`, and the server instructions say never to open such links. The page needs a PIN that arrives in the owner's own WhatsApp chat as a security message. `AccountManager.port()` wraps every port in `shieldPort`, which hides these messages by ID, by a marker set before sending, and by their prefix, from every read, answers not found for every change or reply to them, and refuses texts with the prefix; the webhook listener drops them too. A PIN works for 5 minutes, once, for the action it names. **Accepted:** a client that disconnects every account turns the page back to the owner password, which it does not know (D45) | `shielded-port.test.ts`, `owner-check.test.ts`, `webhook-tools.test.ts`, `approval-tools.test.ts`, `oauth-route.test.ts` |
+| A change the owner did not make goes unnoticed | After a webhook is added, changed or deleted, or an app is allowed, an alert goes to the owner's own chat, hidden from clients, with a one-time Disable link for 24 hours. A GET only shows the page; the button pauses the webhook or revokes the app without a PIN | `alerts.test.ts`, `webhook-tools.test.ts`, `oauth-route.test.ts` |
+| A page or anyone fills the owner's chat with PINs | A link sends at most 3 PINs, the server at most 10 in 10 minutes, and a new PIN deletes the previous one | `owner-check.test.ts` |
 
 ### WhatsApp to server
 
@@ -184,7 +187,7 @@ The attacker wants the account's messages to reach an endpoint of their choice, 
 
 | Threat | Protection | Tests |
 |---|---|---|
-| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only the owner password on the page saves an endpoint, headers or a secret, and wrong passwords count with approvals. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
+| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only a PIN from the owner's own chat, bound to the host and chats shown, or the owner password without a reachable account, saves an endpoint, headers or a secret, and wrong passwords count with approvals. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
 | A webhook that reaches the cloud metadata service, the host or a private network | Only https, and every address of the name must be public, checked again before each delivery. The request connects only to the checked addresses, and redirects are not followed. `http` and local addresses only in development | `endpoint.test.ts`, `webhook-tools.test.ts` |
 | A forged or replayed delivery at the owner's endpoint | The owner's headers, such as a token, travel only over https. With the owner's secret, each delivery is also signed with HMAC-SHA256 over its ID, time and body, as Standard Webhooks describes; the README shows how to check it and to refuse old times and repeated IDs. **Accepted:** without a secret, the receiver relies on its token alone | `endpoint.test.ts` (test vector), `dispatcher.test.ts` |
 | A delivery leaks the content of a message to whoever reads the endpoint's logs | Deliveries carry only IDs and times; the owner's system reads the message through MCP with its own permissions | `dispatcher.test.ts` |
@@ -537,7 +540,9 @@ sequenceDiagram
     Client-->>Owner: The link
     Owner->>Server: Open the page
     Server-->>Owner: Account, chat and content, escaped
-    Owner->>Server: Approve with OWNER_PASSWORD
+    Owner->>Server: Pick an account, Send PIN
+    Server->>Owner: PIN in the account's own chat, hidden from clients
+    Owner->>Server: Approve with the PIN, or OWNER_PASSWORD without an account
     Server->>Server: Run the stored action once
     Client->>Server: wa_get_approval
     Server-->>Client: done and the result
@@ -551,6 +556,10 @@ sequenceDiagram
 - A failed action shows only messages that were written for the caller.
 
 Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. With the published 0.2.0 and a throwaway password, pressing Approve in Chromium removed a test account. WhatsApp Web listed the message for a few more seconds before it disappeared.
+
+## Owner check
+
+`src/owner-check` confirms the owner on the approval, webhook and consent pages (D45). `SelfChatMessenger` writes security messages to an account's own chat through `AccountManager.ownerPort()`, the only port without the shield: it registers a random marker before sending and the message ID after, and the text starts with `🔐 wa-mcp`. `OwnerCheck` keeps one PIN state per link in memory, keyed by page and token: the PIN, its account, the action line it was sent for, and its expiry. Wrong PINs use the page's own attempt counter; a used, expired or replaced PIN is deleted for everyone, best effort. `OwnerAlerts` and `DisableLinks` send the alert after a change and serve `/disable/<token>`, which needs the public origin for its POST. All of it is in memory: a restart ends PINs and Disable links, and the prefix keeps old security messages hidden.
 
 ## Webhooks
 
@@ -579,7 +588,7 @@ sequenceDiagram
 - For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
 - A delivery holds only the IDs of the account, the chat, the sender and the message, and the time; the owner's system reads the message through MCP. It is stored before it is sent, so that a restart sends it. Deliveries go out at once and side by side, up to 16 at a time, so messages that arrive together are reported together; each failed one is tried again on its own. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
 - Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
-- The page asks in four numbered steps: a name, the web address, the chats, and the owner password. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
+- The page asks in four numbered steps: a name, the web address, the chats, and the confirmation: a PIN from the owner's own chat, or the owner password without a reachable account (D45). The form is checked before a PIN is sent or used, and a PIN for an existing webhook also deletes it. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
 
 ## Environments
 

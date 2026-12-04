@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging/logger.js";
 import type { AccountStore } from "../storage/account-store.js";
 import { AccountError } from "./errors.js";
+import { SecurityMessages } from "./security-messages.js";
 import type { CloseReason, ReceivedMessage, SessionFactory, WhatsAppSession } from "./session.js";
+import { shieldPort } from "./shielded-port.js";
 import type { WhatsAppPort } from "./whatsapp-port.js";
 
 const MAX_NAME_LENGTH = 60;
@@ -32,6 +34,8 @@ export interface AccountManagerOptions {
   readonly retryDelaysMs?: readonly number[];
   /** Receives each new message from someone else, with the account it arrived at. */
   readonly onMessage?: (accountId: string, received: ReceivedMessage) => void;
+  /** The server's own security messages, which no client and no webhook may see. */
+  readonly security?: SecurityMessages;
 }
 
 /** Five tries within about eight minutes, so that a short outage heals without the owner. */
@@ -93,6 +97,7 @@ export class AccountManager {
   readonly #deleteProfile: (accountId: string) => Promise<void>;
   readonly #retryDelaysMs: readonly number[];
   readonly #onMessage: (accountId: string, received: ReceivedMessage) => void;
+  readonly security: SecurityMessages;
   /** The latest write. The store runs writes in order, so this one finishes last. */
   #saving: Promise<void> = Promise.resolve();
   #isStopping = false;
@@ -109,6 +114,7 @@ export class AccountManager {
     this.#deleteProfile = options.deleteProfile ?? (async () => undefined);
     this.#retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
     this.#onMessage = options.onMessage ?? (() => undefined);
+    this.security = options.security ?? new SecurityMessages();
   }
 
   /** Reads the stored accounts, and connects again each one that was connected. */
@@ -175,6 +181,7 @@ export class AccountManager {
         this.#logger.error("account.delete_failed", { accountId: account.id });
       }
       this.#accounts.delete(account.id);
+      this.security.forgetAccount(account.id);
       this.#logger.info("account.removed", { accountId: account.id });
       this.#update(account, "disconnected");
       this.#save();
@@ -210,6 +217,16 @@ export class AccountManager {
    * @throws {AccountError} when the account does not exist or is not connected
    */
   port(id: string): WhatsAppPort {
+    return shieldPort(this.ownerPort(id), id, this.security);
+  }
+
+  /**
+   * The port without the shield, only for the server's own messages to the owner, such as a
+   * PIN. Never give it to a tool.
+   *
+   * @throws {AccountError} when the account does not exist or is not connected
+   */
+  ownerPort(id: string): WhatsAppPort {
     const account = this.#get(id);
     if (account.status !== "connected" || account.session === undefined) {
       throw new AccountError(
@@ -367,6 +384,10 @@ export class AccountManager {
       onClosed: closeLater,
       onMessage: (received) =>
         ifCurrent(() => {
+          // Webhooks get only others' messages already; this keeps it so if that ever changes.
+          if (this.security.isHidden(account.id, received.message)) {
+            return;
+          }
           try {
             this.#onMessage(account.id, received);
           } catch {

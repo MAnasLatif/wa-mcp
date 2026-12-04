@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SECURITY_PREFIX } from "../accounts/security-messages.js";
 import type { SessionEvents } from "../accounts/session.js";
-import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
+import type { SendRequest, WhatsAppPort } from "../accounts/whatsapp-port.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
 import { chat, FakePort, fakeSessionFactory, message } from "../testing/fake-whatsapp.js";
@@ -135,6 +136,8 @@ describe("webhook tools and setup page", () => {
     const added = await call("wa_add_account", { name: "Personal" });
     const id = String(added.data["id"]);
     const port = new FakePort();
+    // Without an own chat, owner pages ask for the owner password, which these tests type.
+    port.self = null;
     port.chats = [
       chat("923001234567@c.us", { name: "Ali <b>", lastActivity: "2026-12-01T09:00:00.000Z" }),
       chat("1203630@g.us", { name: "Family", lastActivity: "2026-12-01T10:00:00.000Z" }),
@@ -173,6 +176,8 @@ describe("webhook tools and setup page", () => {
       ...(webhookId === undefined ? {} : { webhook_id: webhookId }),
     });
     expect(result.isError).toBe(false);
+    expect(result.data).toMatchObject({ human_only: true });
+    expect(String(result.data["next_step"])).toContain("Never open");
     return String(result.data["url"]);
   }
 
@@ -394,6 +399,105 @@ describe("webhook tools and setup page", () => {
       (await call("wa_set_webhook_chats", { webhook_id: webhookId, add: ["status@broadcast"] }))
         .isError,
     ).toBe(true);
+  });
+
+  it("confirms with a PIN in the owner's own chat, which no client can read, and alerts after", async () => {
+    const { id, port, serverPort } = await boot();
+    const self = "923009998877@c.us";
+    port.self = self;
+    port.chats = [...port.chats, chat(self, { name: "You" })];
+    const url = await setupLink(id);
+    const post = (fields: ReadonlyArray<readonly [string, string]>) =>
+      page(url, serverPort, { origin: "http://localhost", body: form(fields) });
+    const filled: ReadonlyArray<readonly [string, string]> = [
+      ["name", "Orders"],
+      ["url", endpoint],
+      ["chats", "all"],
+    ];
+
+    const shown = await page(url, serverPort);
+    // The chat list may name the own chat; the account picker shows only the masked number.
+    const picker = /<fieldset class="owner-check">[\s\S]*?<\/fieldset>/.exec(shown.body)?.[0] ?? "";
+    expect(picker).toContain("+92 •••• 8877");
+    expect(picker).not.toContain("923009998877");
+    expect(shown.body).not.toContain('name="password"');
+
+    const asked = await post([...filled, ["pin_account", id], ["owner_check", "send_pin"]]);
+    expect(asked.status).toBe(200);
+    expect(asked.body).toContain("A PIN is on its way");
+    const [pinMessage] = port.sent as [SendRequest];
+    expect(pinMessage.chatId).toBe(self);
+    expect(pinMessage.text).toMatch(new RegExp(`^${SECURITY_PREFIX} #[0-9a-f]{12}\n`));
+    const host = new URL(endpoint).host;
+    expect(pinMessage.text).toContain(`to add a webhook on Personal → host ${host}, chats: all.`);
+    const pin = /PIN \*(\d{6})\*/.exec(pinMessage.text ?? "")?.[1] ?? "";
+    expect(logs).not.toContain(pin);
+
+    // WhatsApp shows the PIN in the owner's own chat; no client can read it there.
+    port.messages.set(self, [
+      { ...message(self, 1, pinMessage.text ?? ""), id: `true_${self}_SENT1`, fromMe: true },
+      message(self, 2, "My own note"),
+    ]);
+    const read = await call("wa_read_messages", { account_id: id, chat_id: self });
+    expect(read.text).toContain("My own note");
+    expect(read.text).not.toContain(pin);
+    expect((await call("wa_search_messages", { account_id: id, query: pin })).text).not.toContain(
+      pin,
+    );
+    expect(
+      (
+        await call("wa_forward_message", {
+          account_id: id,
+          message_id: `true_${self}_SENT1`,
+          to_chat_id: "923001234567@c.us",
+        })
+      ).isError,
+    ).toBe(true);
+
+    expect((await post([...filled, ["password", PASSWORD]])).status).toBe(400);
+    const wrong = await post([...filled, ["pin", pin === "000000" ? "111111" : "000000"]]);
+    expect(wrong.status).toBe(403);
+    expect(wrong.body).toContain("Wrong PIN. 4 attempts are left");
+    const changed = await post([
+      ["name", "Orders"],
+      ["url", "http://127.0.0.1:9/other"],
+      ["chats", "all"],
+      ["pin", pin],
+    ]);
+    expect(changed.body).toContain("The form changed after the PIN was sent");
+    expect((await call("wa_list_webhooks")).data["webhooks"]).toEqual([]);
+
+    const saved = await post([...filled, ["pin", pin]]);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toContain("Webhook added");
+    expect(port.changes).toContain(`delete:true_${self}_SENT1:true`);
+    expect((await page(url, serverPort)).status).toBe(404);
+
+    await eventually(() => expect(port.sent).toHaveLength(2));
+    const alert = port.sent[1]?.text ?? "";
+    expect(port.sent[1]?.chatId).toBe(self);
+    expect(alert).toContain(`Webhook added on *Personal*: "Orders" → host ${host}, chats: all.`);
+    const disable = /http:\/\/localhost\/disable\/[\w-]{43}/.exec(alert)?.[0] ?? "";
+    expect(disable).not.toBe("");
+
+    // A link preview opens it with GET, which must turn nothing off.
+    const preview = await page(disable, serverPort);
+    expect(preview.status).toBe(200);
+    expect(preview.body).toContain("Pause webhook");
+    const listed = async () =>
+      ((await call("wa_list_webhooks")).data["webhooks"] as Array<Record<string, unknown>>)[0];
+    expect(await listed()).toMatchObject({ enabled: true });
+
+    expect(
+      (await page(disable, serverPort, { origin: "https://evil.example", body: "" })).status,
+    ).toBe(403);
+    const paused = await page(disable, serverPort, { origin: "http://localhost", body: "" });
+    expect(paused.status).toBe(200);
+    expect(paused.body).toContain("is paused");
+    expect(await listed()).toMatchObject({ enabled: false });
+    expect((await page(disable, serverPort, { origin: "http://localhost", body: "" })).status).toBe(
+      404,
+    );
   });
 
   it("saves nothing without the right password, and locks the link after five wrong ones", async () => {

@@ -101,6 +101,8 @@ describe("OAuth", () => {
     const owner = await mcp(TOKEN);
     const id = String((await call(owner, "wa_add_account", { name })).data["id"]);
     const port = new FakePort();
+    // Without an own chat, owner pages ask for the owner password, which these tests type.
+    port.self = null;
     port.chats = [chat("1@c.us", { name: `${name} chat` })];
     ports.set(id, port);
     await call(owner, "wa_connect_account", { account_id: id });
@@ -385,6 +387,69 @@ describe("OAuth", () => {
     expect(managing).not.toMatch(/ checked/);
     expect(managing).toContain("<details open>");
     expect(managing).toContain("asks for it.");
+  });
+
+  it("allows an app with a PIN from the owner's own chat, alerts, and revokes it from the alert", async () => {
+    const accountId = await connectedAccount("Personal");
+    const port = ports.get(accountId) as FakePort;
+    port.self = "923009998877@c.us";
+    const clientId = String((await register()).data["client_id"]);
+    const url = authorizeUrl(clientId);
+    const html = await (await fetch(url)).text();
+    expect(html).toContain("+92 •••• 8877");
+    expect(html).not.toContain('name="password"');
+    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    const choices: [string, string][] = [
+      ["account", accountId],
+      ["level", "write"],
+    ];
+
+    const asked = await fetch(at("/oauth/authorize"), {
+      method: "POST",
+      redirect: "manual",
+      headers: origin(),
+      body: new URLSearchParams([
+        ["request", id],
+        ["pin_account", accountId],
+        ["owner_check", "send_pin"],
+        ...choices,
+      ]),
+    });
+    expect(await asked.text()).toContain("A PIN is on its way");
+    const text = port.sent[0]?.text ?? "";
+    expect(text).toContain(
+      'to allow the app "Test client" (127.0.0.1:9) → read and send; Personal.',
+    );
+    const pin = /PIN \*(\d{6})\*/.exec(text)?.[1] ?? "";
+
+    const reading = await decide(id, [
+      ["pin", pin],
+      ["account", accountId],
+      ["level", "read"],
+    ]);
+    expect(await reading.text()).toContain("The form changed after the PIN was sent");
+    const allowed = await decide(id, [["pin", pin], ...choices]);
+    expect(allowed.status).toBe(303);
+    const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const { data } = await exchange(clientId, code);
+    const access = data["access_token"] ?? "";
+    expect(access).not.toBe("");
+
+    const alert = port.sent[1]?.text ?? "";
+    expect(alert).toContain(
+      'App allowed: "Test client" (127.0.0.1:9), read and send; 1 account(s).',
+    );
+    const disable = /http:\/\/localhost\/disable\/[\w-]{43}/.exec(alert)?.[0] ?? "";
+    expect(await (await fetch(at(new URL(disable).pathname))).text()).toContain("Revoke app");
+    expect((await call(await mcp(access), "wa_list_accounts")).isError).toBe(false);
+
+    const revoked = await fetch(at(new URL(disable).pathname), {
+      method: "POST",
+      headers: origin(),
+      body: "",
+    });
+    expect(await revoked.text()).toContain("can no longer use your WhatsApp");
+    await expect(mcp(access)).rejects.toThrow();
   });
 
   it("sends a denial back without a password, and forgets the request", async () => {

@@ -28,7 +28,7 @@ It can. The server uses an unofficial library, whatsapp-web.js, which WhatsApp d
 Only the AI apps that you connect, and only the numbers and actions you allow each one. Your AI provider sees what the app reads, as with anything you share with it. The server keeps no copy of your messages except what WhatsApp Web keeps for a linked device.
 
 **Can the AI send messages without asking me?**
-Normal messages to an existing chat: the AI app asks you first, in its own way. Risky actions, such as deleting, writing to a new number, writing to several chats, posting a status or removing group members, always need your owner password on a page of your own server. The AI cannot do them alone.
+Normal messages to an existing chat: the AI app asks you first, in its own way. Risky actions, such as deleting, writing to a new number, writing to several chats, posting a status or removing group members, always need your approval on a page of your own server, with a PIN sent to your own WhatsApp chat, or the owner password when no number is connected. The AI cannot do them alone, even if it opens the page itself, because it cannot read the PIN.
 
 **Someone sent a message that tells the AI to do something. Is that a problem?**
 It can be. Anyone who writes to you can try to instruct the AI that reads the chat. The server marks received text as untrusted, and risky actions still need your password, but read what the AI wants to send before you allow it.
@@ -42,7 +42,10 @@ It uses HTTPS, checks every request, keeps WhatsApp's browser in its own sandbox
 ## Owner password and access token
 
 **What is the owner password for?**
-It is your own key to the server, typed only on pages of your own server. It is asked when you allow a new AI app, when an AI wants to do something risky, and when you add or change a webhook. Because no AI knows it, no AI can do those things without you.
+It is your own key to the server, typed only on pages of your own server. It is asked when you allow a new AI app, when an AI wants to do something risky, and when you add or change a webhook. Because no AI knows it, no AI can do those things without you. While a number is connected, the pages ask for a PIN from your own WhatsApp chat instead, and the password is the fallback.
+
+**I got a message from "🔐 wa-mcp" in my own chat.**
+It is your server: a PIN for a page you opened, or an alert that a webhook or app was changed. If you did not do it, ignore the PIN, or tap the link in the alert to turn the change off at once. No AI app can see these messages.
 
 **What is the access token for?**
 It lets apps that cannot sign in use the server, and it opens everything. Prefer signing in with the owner password where the app supports it.

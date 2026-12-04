@@ -6,12 +6,12 @@ Every app needs the server's address with `/mcp` at the end: `https://wa.example
 
 Explain the choice in plain words, and recommend sign-in:
 
-- **Sign-in (OAuth), recommended.** The user adds only the address. The app opens a page of their own server, where the user chooses which numbers the app may use and what it may do, and allows it with the owner password. It needs `OWNER_PASSWORD`. Each app can be disconnected alone.
+- **Sign-in (OAuth), recommended.** The user adds only the address. The app opens a page of their own server, where the user chooses which numbers the app may use and what it may do, and allows it with a PIN sent to their own WhatsApp chat, or the owner password when no number is connected. It needs `OWNER_PASSWORD`. Each app can be disconnected alone.
 - **Access token.** For apps that cannot sign in, or when the owner password is not set. The app sends the header `Authorization: Bearer` followed by the token. It may use every tool for every number, so give it only to apps the user fully trusts.
 
 On the sign-in page, tell the user to:
 
-1. Check that the page is on their own address before typing the owner password.
+1. Check that the page is on their own address. With a connected number, pick it, press **Send PIN**, and type the 6 digits from their own chat ("Message yourself"); otherwise type the owner password.
 2. Choose **reading**, or **reading and sending**. Choose **Manage** only for an app they fully trust; it is needed for adding numbers, webhooks and disconnecting apps.
 
 When an app needs the access token, read it from `.env` only into that app's settings, for example with `grep '^MCP_ACCESS_TOKEN=' .env | cut -d= -f2-` inside the command that uses it, and never show it in the chat. When the user must paste it into an app's settings window themselves, tell them where it is and let them copy it on their own screen.

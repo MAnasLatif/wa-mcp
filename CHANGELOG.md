@@ -4,6 +4,13 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Owner pages confirm with a PIN: the approval, webhook and consent pages list your connected WhatsApp accounts with masked numbers, and send a 6-digit PIN to the account's own chat ("Message yourself"). It works for 5 minutes, once, only for what the page shows. With no connected account, the page asks for the owner password as before (#135)
+- The server's security messages, PINs and alerts, are hidden from every tool and webhook, and clients cannot send a text that looks like one (#134)
+- After a webhook is added, changed or deleted, or an app is allowed, your own chat gets an alert with a one-time link that pauses the webhook or revokes the app (#136)
+- Results with an approval, webhook or sign-in link say `human_only`, and clients are told never to open such links themselves (#133)
+
 ## [0.4.0] - 2026-12-04
 
 **Update if you run 0.3:** run the update command. No setting changes. Clients see the new `mentions` input after they connect again.

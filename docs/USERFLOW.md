@@ -24,7 +24,7 @@ Every journey is implemented. What was tried with which client is in the README 
 
 1. The owner adds the address of the server to an MCP client.
 2. The client registers itself and opens the consent page in the owner's browser. A client that cannot use OAuth sends the static token instead, and steps 3 and 4 do not apply.
-3. The owner checks the app's name and address, chooses its accounts and whether it may only read or also send, and allows it with the owner password, or denies it. With one account, that account is chosen already.
+3. The owner checks the app's name and address, chooses its accounts and whether it may only read or also send, and allows it with a PIN from their own WhatsApp chat, or denies it (see [Confirm on an owner page](#confirm-on-an-owner-page)). With one account, that account is chosen already.
 4. The client gets its own tokens, sees only the tools it may use, and renews its tokens by itself.
 5. The owner asks a managing client to list or disconnect clients. A disconnected client must ask again.
 
@@ -79,6 +79,29 @@ flowchart TD
 
 To write to someone new more than once, the owner approves the contact once: either the first message, with `wa_send_to_new_chat`, or the contact alone, ahead of time, with `wa_approve_contacts`. After that the contact counts as an existing chat, and each message needs only the client's own prompt. The client can list approved contacts and take one back.
 
+## Confirm on an owner page
+
+The approval, webhook and consent pages are confirmed the same way (D45).
+
+```mermaid
+flowchart TD
+    open["Owner opens the page from the link"] --> reachable{"Is a WhatsApp account connected?"}
+    reachable -->|No| password["Owner types the owner password"]
+    reachable -->|Yes| pick["Owner picks an account, shown with a masked number, and presses Send PIN"]
+    pick --> sent{"Could the PIN be sent?"}
+    sent -->|No| password
+    sent -->|Yes| chat["The PIN arrives in that account's own chat. No client or webhook can see it"]
+    chat --> type["Owner types the PIN within 5 minutes"]
+    type --> right{"Right PIN, for what the page shows?"}
+    password --> right
+    right -->|"Wrong"| counted["Counted. After five wrong ones the link locks"]
+    right -->|"Form changed"| pick
+    right -->|Yes| done["Done once. The PIN message is deleted"]
+    done --> alert["For a webhook or app change: an alert in the own chat, with a one-time Disable link"]
+```
+
+A client may open such a link itself, for example after a message told it to. It still cannot confirm, because it cannot read the PIN.
+
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
 ## Webhooks
@@ -87,11 +110,11 @@ Section 8 of the SRS assigns every change to a row of the table (decisions D27 a
 flowchart TD
     ask["Owner asks the client to add a webhook"] --> link["Client gives a one-time link"]
     link --> page["Owner enters a name, the web address, and optionally own headers and secret"]
-    page --> password{"Owner password right?"}
-    password -->|No| retry["Nothing saved. After five wrong ones the link locks"]
-    password -->|Yes| check{"https and a public address?"}
+    page --> check{"https and a public address?"}
     check -->|No| fix["The page shows the problem and keeps the input"]
-    check -->|Yes| saved["Saved"]
+    check -->|Yes| confirm{"PIN, or the owner password without an account, right?"}
+    confirm -->|No| retry["Nothing saved. After five wrong ones the link locks"]
+    confirm -->|Yes| saved["Saved, and an alert with a pause link goes to the owner's own chat"]
     saved --> chats["Owner tells the client which contacts and groups to listen to"]
     chats --> deliver["New messages from those chats reach the endpoint"]
 ```

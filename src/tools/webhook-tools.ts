@@ -3,6 +3,7 @@ import type { AccountManager } from "../accounts/account-manager.js";
 import { AccountError } from "../accounts/errors.js";
 import type { Logger } from "../logging/logger.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
+import { HUMAN_ONLY, OWNER_LINK_RULE } from "../server/owner-links.js";
 import type { WebhookDispatcher } from "../webhooks/dispatcher.js";
 import type { SetupLinks } from "../webhooks/setup-links.js";
 import { MAX_CHATS, type Webhook, type WebhookStore } from "../webhooks/webhook-store.js";
@@ -91,7 +92,8 @@ export function registerWebhookTools(options: WebhookToolOptions): ToolRegistrat
       {
         title: "Get a link to add or change a webhook",
         description:
-          "Returns a one-time link to a page on which the owner adds a webhook for an account, or changes or deletes the given one. There the owner enters a name, the web address, optional headers such as their own token, an optional signing secret, and optionally chats, and confirms with the owner password. Give the link to the owner; never ask for the address, headers, secret or password in the conversation. Choose chats afterwards with wa_set_webhook_chats.",
+          "Returns a one-time link to a page on which the owner adds a webhook for an account, or changes or deletes the given one. There the owner enters a name, the web address, optional headers such as their own token, an optional signing secret, and optionally chats, and confirms with the owner password. Give the link to the owner; never ask for the address, headers, secret or password in the conversation. Choose chats afterwards with wa_set_webhook_chats. " +
+          OWNER_LINK_RULE,
         inputSchema: z.strictObject({
           account_id: accountId,
           webhook_id: webhookId.optional().describe("The webhook to change. Omit to add one"),
@@ -117,10 +119,10 @@ export function registerWebhookTools(options: WebhookToolOptions): ToolRegistrat
           const { token, expiresAt } = links.create(account_id, webhook_id);
           return jsonResult({
             url: new URL(`/webhooks/${token}`, publicUrl).href,
+            ...HUMAN_ONLY,
             expires_at: expiresAt.toISOString(),
             purpose: webhook_id === undefined ? "add" : "change",
-            next_step:
-              "Give this link to the owner. It works once. Afterwards, call wa_list_webhooks to see the result.",
+            next_step: `${OWNER_LINK_RULE} It works once. Afterwards, call wa_list_webhooks to see the result.`,
           });
         }),
     );

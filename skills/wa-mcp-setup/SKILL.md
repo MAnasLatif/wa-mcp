@@ -80,6 +80,8 @@ The server needs two secrets. Explain both in plain words before you create them
 > - you add or change a webhook.
 >
 > Because only you know it, no AI can do those things without you. Without it, those actions are refused and AI apps cannot sign in.
+>
+> Once a WhatsApp number is connected, these pages usually ask for a PIN instead: you pick your number, press **Send PIN**, and type the 6 digits that arrive in your own chat ("Message yourself"). No AI can read that chat. The password is the fallback when no number is connected.
 
 It needs 4 to 200 characters; 12 or more is far safer. Then ask how the user wants to set it, in this order:
 

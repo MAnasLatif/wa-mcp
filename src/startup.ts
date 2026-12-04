@@ -17,6 +17,9 @@ import { createMediaHandler } from "./media/media-route.js";
 import { STATIC_CLIENT_ID } from "./oauth/client-access.js";
 import { createOAuthHandler } from "./oauth/oauth-route.js";
 import { OAuthStore } from "./oauth/oauth-store.js";
+import { createDisableHandler, DisableLinks, OwnerAlerts } from "./owner-check/alerts.js";
+import { OwnerCheck } from "./owner-check/owner-check.js";
+import { SelfChatMessenger } from "./owner-check/self-chat.js";
 import { ApprovedContacts } from "./sending/approved-contacts.js";
 import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
@@ -173,6 +176,17 @@ export async function start(
       ? undefined
       : new OwnerPassword(configuration.ownerPassword);
   const approvals = new ApprovalStore(ownerPassword);
+  // Every owner page confirms with a PIN in the owner's own WhatsApp chat, which no client can
+  // read, and falls back to the owner password without a reachable account (#131).
+  const messenger = new SelfChatMessenger(accounts, logger);
+  const ownerCheck = new OwnerCheck(messenger, logger);
+  const disableLinks = new DisableLinks();
+  const alerts = new OwnerAlerts({
+    messenger,
+    links: disableLinks,
+    publicUrl: configuration.publicUrl,
+    logger,
+  });
   const handler = createMcpRequestHandler(
     [
       registerAccountTools(accounts, signInLinks, configuration.publicUrl, logger),
@@ -212,14 +226,24 @@ export async function start(
     handler,
     logger,
     media: createMediaHandler(mediaLinks, accounts, logger),
-    approvals: createApprovalHandler(approvals),
+    approvals: createApprovalHandler(approvals, ownerCheck, ownerPassword),
     signIn: createSignInHandler(signInLinks, accounts),
     webhooks: createSetupHandler({
       links: setupLinks,
       store: webhookStore,
       password: ownerPassword,
       accounts,
+      check: ownerCheck,
+      onChange: (change) => void alerts.webhookChanged(change),
       allowLocal: isDevelopment,
+      logger,
+    }),
+    disable: createDisableHandler({
+      links: disableLinks,
+      pauseWebhook: (webhookId) => webhookStore.setEnabled(webhookId, false) !== undefined,
+      revokeClient: (clientId) => {
+        oauth.revoke(clientId);
+      },
       logger,
     }),
     ...(configuration.ownerPassword === undefined
@@ -233,6 +257,8 @@ export async function start(
             // Anyone can reach the consent page, so wrong passwords there are counted apart and
             // cannot lock the owner out of approvals.
             password: new OwnerPassword(configuration.ownerPassword),
+            check: ownerCheck,
+            onClientApproved: (approval) => void alerts.clientApproved(approval),
             logger,
           }),
         }),

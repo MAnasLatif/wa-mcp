@@ -67,13 +67,26 @@ interface Request {
 
 export type ApproveOutcome =
   | { readonly kind: "done" | "failed"; readonly result: ApprovalResult }
-  | { readonly kind: "wrong_password"; readonly attemptsLeft: number }
+  | {
+      readonly kind: "wrong_password";
+      readonly attemptsLeft: number;
+      readonly credential: "PIN" | "password";
+    }
+  /** Nothing was checked, such as a PIN that was not sent yet; not counted. */
+  | { readonly kind: "problem"; readonly message: string }
   | { readonly kind: "not_waiting"; readonly state: ApprovalState }
   /** Too many wrong passwords anywhere. The request still waits, and works again later. */
   | { readonly kind: "locked"; readonly until: Date }
   | { readonly kind: "unavailable" };
 
 export type PasswordCheck = "match" | "wrong" | "locked";
+
+/** How a page confirmed the owner: by a PIN from WhatsApp or by the owner password. */
+export type Verification =
+  | { readonly kind: "ok" }
+  | { readonly kind: "wrong"; readonly credential: "PIN" | "password" }
+  | { readonly kind: "locked"; readonly until: Date }
+  | { readonly kind: "problem"; readonly message: string };
 
 /** The work factor of scrypt for the owner password, as Node.js uses by default. */
 export const SCRYPT_COST = 16_384;
@@ -211,6 +224,24 @@ export class ApprovalStore {
 
   /** Runs the action when the password is right, at most once. */
   async approve(token: string, password: string): Promise<ApproveOutcome> {
+    const owner = this.#password;
+    return this.approveVerified(token, (): Verification => {
+      const check = owner?.check(password);
+      const until = owner?.lockedUntil;
+      if (check === "match") {
+        return { kind: "ok" };
+      }
+      return check === "locked" && until !== undefined
+        ? { kind: "locked", until }
+        : { kind: "wrong", credential: "password" };
+    });
+  }
+
+  /**
+   * Runs the action when the page confirmed the owner, at most once. The check runs only for a
+   * request that still waits, so that a PIN is not used up for nothing.
+   */
+  async approveVerified(token: string, verify: () => Verification): Promise<ApproveOutcome> {
     const request = this.#requestFor(token);
     if (request === undefined || this.#password === undefined) {
       return { kind: "unavailable" };
@@ -218,18 +249,24 @@ export class ApprovalStore {
     if (request.state !== "waiting_for_owner") {
       return { kind: "not_waiting", state: request.state };
     }
-    const check = this.#password.check(password);
-    const until = this.#password.lockedUntil;
-    if (check === "locked" && until !== undefined) {
-      return { kind: "locked", until };
+    const verified = verify();
+    if (verified.kind === "locked") {
+      return { kind: "locked", until: verified.until };
     }
-    if (check === "wrong") {
+    if (verified.kind === "problem") {
+      return verified;
+    }
+    if (verified.kind === "wrong") {
       request.attempts += 1;
       if (request.attempts >= ATTEMPTS_PER_REQUEST) {
         request.state = "locked";
         return { kind: "not_waiting", state: "locked" };
       }
-      return { kind: "wrong_password", attemptsLeft: ATTEMPTS_PER_REQUEST - request.attempts };
+      return {
+        kind: "wrong_password",
+        attemptsLeft: ATTEMPTS_PER_REQUEST - request.attempts,
+        credential: verified.credential,
+      };
     }
     // Set before running, so that a second approval while it runs cannot start it again.
     request.state = "running";

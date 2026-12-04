@@ -234,6 +234,7 @@ describe("account tools", () => {
     expect(image).toBeUndefined();
     expect(text).toMatch(/http:\/\/localhost\/sign-in\/[A-Za-z0-9_-]{43}/);
     expect(text).toContain("says when the scan is complete");
+    expect(text).toContain("Never open an approval, webhook or sign-in link yourself");
     expect(text).not.toContain(QR_CODE.slice(0, 20));
     expect(logs).not.toContain(QR_CODE.slice(0, 20));
   });

@@ -4,6 +4,7 @@ import type { AccountManager, AccountProblem, SignInState } from "../accounts/ac
 import type { Logger } from "../logging/logger.js";
 import { mayUseAccount } from "../oauth/client-access.js";
 import type { ToolRegistration } from "../server/mcp-server.js";
+import { OWNER_LINK_RULE } from "../server/owner-links.js";
 import type { SignInLinks } from "../sign-in/sign-in-links.js";
 import { formatPairingCode } from "../sign-in/sign-in-page.js";
 import { accountId, phoneNumber } from "./schemas.js";
@@ -45,6 +46,7 @@ function pageText(link: PageLink): string {
   const { url, expiresAt } = link();
   return (
     `Give the owner this sign-in page: ${url} It works until ${expiresAt.toISOString()}. ` +
+    `${OWNER_LINK_RULE} ` +
     "It shows the newest QR code by itself, says when the scan is complete, and when the sign-in is complete."
   );
 }
@@ -203,7 +205,7 @@ export function registerAccountTools(
       {
         title: "Get the WhatsApp sign-in code",
         description:
-          "Returns a link to the sign-in page of an account that is connecting. The page shows the QR code, replaces it as WhatsApp does, and says when the sign-in is complete. Give the link to the owner. Says so when the account is already connected. May wait up to 10 seconds.",
+          "Returns a link to the sign-in page of an account that is connecting. The page shows the QR code, replaces it as WhatsApp does, and says when the sign-in is complete. Give the link to the owner. Never open it yourself. Says so when the account is already connected. May wait up to 10 seconds.",
         inputSchema: z.strictObject({ account_id: accountId }),
         annotations: { readOnlyHint: true, openWorldHint: true },
       },

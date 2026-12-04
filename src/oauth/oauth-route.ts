@@ -4,6 +4,8 @@ import { z } from "zod";
 import type { AccountManager } from "../accounts/account-manager.js";
 import type { OwnerPassword } from "../approvals/approval-store.js";
 import type { Logger } from "../logging/logger.js";
+import type { OwnerCheck, PinAction } from "../owner-check/owner-check.js";
+import { confirmFields, typedCredential, wantsPin } from "../owner-check/owner-check-page.js";
 import { readSmallBody } from "../server/form.js";
 import { PAGE_HEADERS } from "../server/html-page.js";
 import { parseJson } from "../storage/json-file.js";
@@ -77,8 +79,22 @@ export interface OAuthOptions {
   readonly accounts: AccountManager;
   readonly publicUrl: URL;
   readonly password: OwnerPassword;
+  /** Confirms the owner with a PIN in WhatsApp, or the password without a reachable account. */
+  readonly check: OwnerCheck;
+  /** Tells the owner in WhatsApp that an app was allowed. */
+  readonly onClientApproved?: (approval: ClientApproval) => void;
   readonly logger: Logger;
   readonly now?: () => number;
+}
+
+/** An app that the owner allowed, for the alert in WhatsApp. */
+export interface ClientApproval {
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly redirectHost: string;
+  readonly grant: ClientGrant;
+  /** The account that got the PIN, if the owner confirmed with one. */
+  readonly pinAccountId: string | undefined;
 }
 
 export const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
@@ -92,7 +108,9 @@ export function isOAuthPath(path: string): boolean {
  * specification describes it. Only the owner's password on the consent page grants anything.
  */
 export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
-  const { store, accounts, publicUrl, password, logger } = options;
+  const { store, accounts, publicUrl, password, check, logger } = options;
+  const onClientApproved = options.onClientApproved ?? (() => undefined);
+  const keyOf = (id: string) => `consent:${id}`;
   const now = options.now ?? Date.now;
   const issuer = publicUrl.origin;
   const resource = `${issuer}/mcp`;
@@ -222,7 +240,22 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
     });
   };
 
+  /** What a PIN on the consent page allows, from the owner's choices. */
+  const consentAction = (request: PendingRequest, grant: ClientGrant): PinAction => {
+    const names = new Map(accounts.list().map(({ id, name }) => [id, name]));
+    const which =
+      grant.accounts === "all"
+        ? "all accounts"
+        : grant.accounts.map((id) => names.get(id) ?? id).join(", ");
+    const may = grant.level === "write" ? "read and send" : "only read";
+    return {
+      what: `allow the app "${request.client.name}" (${targetName(request.redirectUri)})`,
+      details: `${may}${grant.manage ? ", manage" : ""}; ${which}`,
+    };
+  };
+
   const view = (id: string, request: PendingRequest): ConsentView => ({
+    confirm: confirmFields(check.mode(keyOf(id))),
     requestId: id,
     clientName: request.client.name,
     redirectHost: targetName(request.redirectUri),
@@ -315,32 +348,70 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
       html(response, 404, oauthErrorPage("This request expired. Connect the client again."));
       return;
     }
-    if (form.get("decision") !== "approve") {
+    const key = keyOf(id);
+    const again = (status: number, message: string) =>
+      html(response, status, consentPage(view(id, pending), message), pending.redirectUri);
+    const isPinRequest = wantsPin(form);
+    if (!isPinRequest && form.get("decision") !== "approve") {
       requests.delete(id);
+      check.end(key);
       redirect(response, pending, { error: "access_denied" });
       return;
     }
-    const again = (status: number, message: string) =>
-      html(response, status, consentPage(view(id, pending), message), pending.redirectUri);
     const grant = chosenGrant(form);
     if (typeof grant === "string") {
       again(400, grant);
       return;
     }
-    const check = password.check(form.get("password") ?? "");
-    if (check !== "match") {
+    if (isPinRequest) {
+      const sent = await check.sendPin(
+        key,
+        form.get("pin_account") ?? "",
+        consentAction(pending, grant),
+      );
+      again(
+        sent.kind === "sent" ? 200 : 400,
+        sent.kind === "sent"
+          ? `A PIN is on its way to your own chat in ${sent.to.name}. Type it below.`
+          : sent.message,
+      );
+      return;
+    }
+    const result = check.confirm(
+      key,
+      typedCredential(form),
+      consentAction(pending, grant),
+      password,
+    );
+    if (result.kind === "problem") {
+      again(400, result.message);
+      return;
+    }
+    if (result.kind !== "ok") {
       pending.attempts += 1;
-      if (check === "locked" || pending.attempts >= ATTEMPTS_PER_REQUEST) {
+      if (result.kind === "locked" || pending.attempts >= ATTEMPTS_PER_REQUEST) {
         requests.delete(id);
+        check.end(key);
         html(response, 403, oauthErrorPage(lockedMessage(password.lockedUntil)));
       } else {
-        again(403, `Wrong password. ${ATTEMPTS_PER_REQUEST - pending.attempts} tries are left.`);
+        again(
+          403,
+          `Wrong ${result.credential}. ${ATTEMPTS_PER_REQUEST - pending.attempts} tries are left.`,
+        );
       }
       return;
     }
     requests.delete(id);
+    check.end(key);
     const { client, redirectUri, codeChallenge } = pending;
     logger.info("oauth.client_approved", { clientId: client.id });
+    onClientApproved({
+      clientId: client.id,
+      clientName: client.name,
+      redirectHost: targetName(redirectUri),
+      grant,
+      pinAccountId: result.pinAccountId,
+    });
     redirect(response, pending, {
       code: store.createCode(client.id, redirectUri, codeChallenge, grant),
     });
@@ -455,7 +526,7 @@ export function createOAuthHandler(options: OAuthOptions): OAuthHandler {
 
 function lockedMessage(until: Date | undefined): string {
   return until === undefined
-    ? "Too many wrong passwords for this request. Connect the client again."
+    ? "Too many wrong PINs or passwords for this request. Connect the client again."
     : `Too many wrong passwords. Passwords are accepted again at ${until.toISOString()}. Restarting the server ends the wait.`;
 }
 

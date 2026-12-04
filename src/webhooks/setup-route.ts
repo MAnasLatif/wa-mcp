@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AccountManager } from "../accounts/account-manager.js";
 import type { OwnerPassword } from "../approvals/approval-store.js";
 import type { Logger } from "../logging/logger.js";
+import type { OwnerCheck, PinAction } from "../owner-check/owner-check.js";
+import { confirmFields, typedCredential, wantsPin } from "../owner-check/owner-check-page.js";
 import { readSmallBody } from "../server/form.js";
 import { PAGE_HEADERS } from "../server/html-page.js";
 import { EndpointError, parseEndpoint, resolveEndpoint } from "./endpoint.js";
@@ -43,9 +45,58 @@ export interface SetupHandlerOptions {
   /** Without the owner password, nobody can add a webhook. */
   readonly password: OwnerPassword | undefined;
   readonly accounts: AccountManager;
+  /** Confirms the owner with a PIN in WhatsApp, or the password without a reachable account. */
+  readonly check: OwnerCheck;
+  /** Tells the owner in WhatsApp about each change. */
+  readonly onChange?: (change: WebhookChange) => void;
   /** Allows http and local endpoints, only in development. */
   readonly allowLocal: boolean;
   readonly logger: Logger;
+}
+
+/** A change that the owner confirmed, for the alert in WhatsApp. */
+export interface WebhookChange {
+  readonly kind: "added" | "changed" | "deleted";
+  readonly webhook: Webhook;
+  readonly accountName: string;
+  /** The account that got the PIN, if the owner confirmed with one. */
+  readonly pinAccountId: string | undefined;
+}
+
+/** The host of an address as typed, for the PIN message, also when it is not valid yet. */
+function hostOf(value: string): string {
+  try {
+    return new URL(value.trim()).host || value.trim().slice(0, 80);
+  } catch {
+    return value.trim().slice(0, 80);
+  }
+}
+
+/** What a PIN on this page confirms, from the form as the owner filled it in. */
+function pinAction(
+  webhook: Webhook | undefined,
+  values: FormValues,
+  accountName: string,
+): PinAction {
+  const typed = values.otherChats.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+  const chats = values.allChats ? "all" : `${values.selected.size + typed} chosen`;
+  return {
+    what:
+      webhook === undefined ? "add a webhook" : `change or delete the webhook "${webhook.name}"`,
+    account: accountName,
+    details: `host ${hostOf(values.url)}, chats: ${chats}`,
+  };
+}
+
+/** What the owner typed, checked and ready to store. */
+interface Prepared {
+  readonly name: string;
+  readonly url: string;
+  readonly allChats: boolean;
+  readonly chats: Array<{ id: string; name: string | null }>;
+  /** New headers, none, or undefined to keep the current ones. */
+  readonly headers: WebhookHeader[] | undefined;
+  readonly secret: string | null | undefined;
 }
 
 /** A problem with what the owner typed, shown on the form with the input kept. */
@@ -204,9 +255,12 @@ async function validUrl(value: string, allowLocal: boolean): Promise<string> {
  * at an endpoint of its choice.
  */
 export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
-  const { links, store, password, accounts, allowLocal, logger } = options;
+  const { links, store, password, accounts, check, allowLocal, logger } = options;
+  const onChange = options.onChange ?? (() => undefined);
+  const keyOf = (token: string) => `webhook:${token}`;
 
   const render = async (
+    token: string,
     target: SetupTarget,
     webhook: Webhook | undefined,
     values: FormValues,
@@ -214,6 +268,7 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
   ): Promise<string> => {
     const account = accounts.list().find(({ id }) => id === target.accountId);
     return setupForm({
+      confirm: confirmFields(check.mode(keyOf(token))),
       isNew: webhook === undefined,
       accountName: account?.name ?? target.accountId,
       expiresAt: target.expiresAt.toISOString(),
@@ -226,49 +281,58 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
     });
   };
 
-  const save = async (
+  /** Checks everything the owner typed, before anything is confirmed or stored. */
+  const prepare = async (
     target: SetupTarget,
     webhook: Webhook | undefined,
     values: FormValues,
     form: URLSearchParams,
-  ): Promise<string> => {
+  ): Promise<Prepared> => {
     const isNew = webhook === undefined;
     const chats = chosenChats(values, await chatOptions(accounts, target.accountId));
     const name = validName(values.name);
     const url = await validUrl(values.url, allowLocal);
     const headers = headersFrom(form, isNew);
     const secret = secretFrom(form, isNew);
+    if (isNew && store.list(target.accountId).length >= MAX_WEBHOOKS_PER_ACCOUNT) {
+      throw new FormProblem(
+        `This account already has ${MAX_WEBHOOKS_PER_ACCOUNT} webhooks. Delete one first.`,
+      );
+    }
+    return { name, url, allChats: values.allChats, chats, headers, secret };
+  };
+
+  const commit = (
+    target: SetupTarget,
+    webhook: Webhook | undefined,
+    prepared: Prepared,
+  ): Webhook | undefined => {
+    const { name, url, allChats, chats, headers, secret } = prepared;
     if (webhook === undefined) {
-      if (store.list(target.accountId).length >= MAX_WEBHOOKS_PER_ACCOUNT) {
-        throw new FormProblem(
-          `This account already has ${MAX_WEBHOOKS_PER_ACCOUNT} webhooks. Delete one first.`,
-        );
-      }
       const created = store.create({
         accountId: target.accountId,
         name,
         url,
-        allChats: values.allChats,
+        allChats,
         chats,
         headers: headers ?? [],
         secret: secret ?? null,
       });
       logger.info("webhook.created", { webhookId: created.id, accountId: target.accountId });
-      return savedPage(created, true);
+      return created;
     }
     const updated = store.update(webhook.id, {
       name,
       url,
-      allChats: values.allChats,
+      allChats,
       chats,
       ...(headers === undefined ? {} : { headers }),
       ...(secret === undefined ? {} : { secret }),
     });
-    if (updated === undefined) {
-      return notFoundPage();
+    if (updated !== undefined) {
+      logger.info("webhook.updated", { webhookId: webhook.id });
     }
-    logger.info("webhook.updated", { webhookId: webhook.id });
-    return savedPage(updated, false);
+    return updated;
   };
 
   return async (token, request, response) => {
@@ -284,11 +348,16 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
       account === undefined ||
       (target.webhookId !== undefined && webhook?.accountId !== target.accountId);
     if (isGone) {
+      // The link may have expired with a PIN still waiting.
+      check.end(keyOf(token));
       send(response, 404, notFoundPage());
       return;
     }
+    const key = keyOf(token);
+    const show = async (status: number, values: FormValues, message?: string) =>
+      send(response, status, await render(token, target, webhook, values, message));
     if (request.method === "GET" || request.method === "HEAD") {
-      send(response, 200, await render(target, webhook, valuesOf(webhook)));
+      await show(200, valuesOf(webhook));
       return;
     }
     if (request.method !== "POST") {
@@ -299,63 +368,96 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
     const body = await readSmallBody(request, MAX_FORM_BYTES);
     if (body === undefined) {
       response.setHeader("connection", "close");
-      send(
-        response,
-        413,
-        await render(target, webhook, valuesOf(webhook), "The form was too large."),
-      );
+      await show(413, valuesOf(webhook), "The form was too large.");
       return;
     }
     const form = new URLSearchParams(body);
     const values = valuesFromForm(form);
-    const check = password.check(form.get("password") ?? "");
-    if (check === "locked") {
-      const until = password.lockedUntil?.toISOString() ?? "later";
-      send(
-        response,
+    const isDelete = form.get("action") === "delete" && webhook !== undefined;
+    const action = pinAction(webhook, values, account.name);
+    let prepared: Prepared | undefined;
+    if (!isDelete) {
+      try {
+        // Checked before a PIN is sent or used, so that the owner fixes the form first.
+        prepared = await prepare(target, webhook, values, form);
+      } catch (error) {
+        if (!(error instanceof FormProblem)) {
+          throw error;
+        }
+        await show(400, values, error.message);
+        return;
+      }
+    }
+    if (wantsPin(form)) {
+      const sent = await check.sendPin(key, form.get("pin_account") ?? "", action);
+      await show(
+        sent.kind === "sent" ? 200 : 400,
+        values,
+        sent.kind === "sent"
+          ? `A PIN is on its way to your own chat in ${sent.to.name}. Type it below.`
+          : sent.message,
+      );
+      return;
+    }
+    // Deleting only takes access away, so a PIN of this link for a change also deletes.
+    const result = check.confirm(
+      key,
+      typedCredential(form),
+      isDelete ? undefined : action,
+      password,
+    );
+    if (result.kind === "locked") {
+      await show(
         429,
-        await render(
-          target,
-          webhook,
-          values,
-          `Too many wrong passwords. Passwords are accepted again at ${until}. Restarting the server ends the wait.`,
-        ),
+        values,
+        `Too many wrong passwords. Passwords are accepted again at ${result.until.toISOString()}. Restarting the server ends the wait.`,
       );
       return;
     }
-    if (check === "wrong") {
+    if (result.kind === "problem") {
+      await show(400, values, result.message);
+      return;
+    }
+    if (result.kind === "wrong") {
       const left = links.countWrongPassword(token);
-      send(
-        response,
+      if (left === 0) {
+        check.end(key);
+        send(response, 403, lockedPage());
+        return;
+      }
+      await show(
         403,
-        left === 0
-          ? lockedPage()
-          : await render(
-              target,
-              webhook,
-              values,
-              `Wrong password. ${left} attempts are left before this link stops working.`,
-            ),
+        values,
+        `Wrong ${result.credential}. ${left} attempts are left before this link stops working.`,
       );
       return;
     }
-    if (form.get("action") === "delete" && webhook !== undefined) {
+    links.revoke(token);
+    check.end(key);
+    const change = (kind: WebhookChange["kind"], changed: Webhook) =>
+      onChange({
+        kind,
+        webhook: changed,
+        accountName: account.name,
+        pinAccountId: result.pinAccountId,
+      });
+    if (isDelete) {
       if (store.delete(webhook.id)) {
         logger.info("webhook.deleted", { webhookId: webhook.id });
+        change("deleted", webhook);
       }
-      links.revoke(token);
       send(response, 200, deletedPage(webhook.name));
       return;
     }
-    try {
-      const html = await save(target, webhook, values, form);
-      links.revoke(token);
-      send(response, 200, html);
-    } catch (error) {
-      if (!(error instanceof FormProblem)) {
-        throw error;
-      }
-      send(response, 400, await render(target, webhook, values, error.message));
+    if (prepared === undefined) {
+      throw new Error("A change is always prepared.");
     }
+    const saved = commit(target, webhook, prepared);
+    if (saved === undefined) {
+      send(response, 404, notFoundPage());
+      return;
+    }
+    change(webhook === undefined ? "added" : "changed", saved);
+    send(response, 200, savedPage(saved, webhook === undefined));
   };
 }
