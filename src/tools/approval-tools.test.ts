@@ -136,7 +136,8 @@ describe("approval tools", () => {
       message_id: MESSAGE,
       for_everyone: true,
     });
-    expect(asked.data).toMatchObject({ status: "waiting_for_owner" });
+    expect(asked.data).toMatchObject({ status: "waiting_for_owner", human_only: true });
+    expect(String(asked.data["next_step"])).toContain("Never open");
     expect(port.changes).toEqual([]);
     const url = String(asked.data["approval_url"]);
     expect(url).toMatch(/^http:\/\/localhost\/approve\/[\w-]{43}$/);

@@ -173,6 +173,8 @@ describe("webhook tools and setup page", () => {
       ...(webhookId === undefined ? {} : { webhook_id: webhookId }),
     });
     expect(result.isError).toBe(false);
+    expect(result.data).toMatchObject({ human_only: true });
+    expect(String(result.data["next_step"])).toContain("Never open");
     return String(result.data["url"]);
   }
 

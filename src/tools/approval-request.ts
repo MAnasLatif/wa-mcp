@@ -5,10 +5,11 @@ import type {
   ApprovalStore,
   ApprovalSummary,
 } from "../approvals/approval-store.js";
+import { HUMAN_ONLY, OWNER_LINK_RULE } from "../server/owner-links.js";
 import { jsonResult } from "./tool-result.js";
 
 const APPROVAL_HELP =
-  "Give the owner the approval_url. The owner approves on that page with the owner password, which no client knows; " +
+  `${OWNER_LINK_RULE} Give the owner the approval_url. The owner approves on that page with a PIN sent to the owner's own WhatsApp chat, or the owner password, which no client knows; ` +
   "the action then runs once, exactly as shown. Call wa_get_approval with the approval_id to see the result.";
 
 /** Tools that only ask: the owner decides on a page that no client can use alone. */
@@ -34,6 +35,7 @@ export function createAsk(store: ApprovalStore, publicUrl: URL): Ask {
       status: "waiting_for_owner",
       approval_id: id,
       approval_url: new URL(`/approve/${token}`, publicUrl).href,
+      ...HUMAN_ONLY,
       expires_at: expiresAt.toISOString(),
       next_step: APPROVAL_HELP,
     });
