@@ -55,7 +55,7 @@ Dependencies point one way: tools, then policy, then accounts, then storage. Too
 
 ## HTTP endpoint
 
-`src/server` serves `/health` and `/mcp`, and the paths `/media/`, `/approve/`, `/sign-in/`, `/webhooks/`, `/oauth/` and `/.well-known/oauth-*`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
+`src/server` serves `/health` and `/mcp`, and the paths `/media/`, `/approve/`, `/sign-in/`, `/webhooks/`, `/disable/`, `/oauth/`, `/.well-known/oauth-*` and `/local/sign-in`, which are described below. `/health` answers without a token and reveals only that the process runs. `/mcp` checks the host, the origin and the token, in that order, and then hands the request to the MCP SDK, with a limit of 24 MiB, so that files can be sent.
 
 The SDK keeps no state between requests, so every request gets its own protocol server and clients cannot affect each other. Both the current and the previous protocol revision are served. Outside development, only the host in `PUBLIC_URL` is accepted. TLS is ended by a reverse proxy or the hosting provider.
 
@@ -134,12 +134,12 @@ The attacker has no token, or has stolen it.
 | A web page in the owner's browser calls the server, also through DNS rebinding | Only the host and origin of `PUBLIC_URL` are accepted, and `localhost` only in development | `http-server.test.ts` (host and origin) |
 | The token is read on the network | HTTPS through Caddy or the tunnel. `PUBLIC_URL` must use `https` outside this computer | `configuration.test.ts` |
 | A stolen token of an OAuth client | It gives only what the owner allowed that client, for at most an hour. Using an old refresh token or a code twice takes everything from the client, and `wa_revoke_client` does so at once | `oauth-store.test.ts`, `oauth-route.test.ts` |
-| A stolen static token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need the owner password. **Accepted:** clients that can use OAuth should (README, Limitations) | `access.test.ts` |
+| A stolen static token | It gives every tool for every account, until the owner changes it and restarts. Risky actions still need a PIN from the owner's own chat. **Accepted:** clients that can use OAuth should (README, Limitations) | `access.test.ts` |
 | A code or a decision sent to a false client | Redirect addresses match exactly what the client registered, and an unknown one never gets a redirect. Codes need PKCE with S256, last a minute and work once. Answers name this server, and other resources are refused | `oauth-route.test.ts` |
-| A client with a misleading name | Anyone can register a client. **Accepted:** the consent page says that the client chose its name, and shows where the browser goes next. Nothing is allowed without the owner password | `oauth-route.test.ts` |
+| A client with a misleading name | Anyone can register a client. **Accepted:** the consent page says that the client chose its name, and shows where the browser goes next. The page shows the client's request only after a PIN from the owner's own chat, and nothing is allowed without it | `oauth-route.test.ts` |
 | A client that asks for managing, which the owner allows by pressing Enter | The page never chooses managing by itself, also when the client asks, and says what it allows | `oauth-route.test.ts` |
 | A permission that outlives a logout in the client | Some clients do not revoke at logout. `wa_list_clients` shows where each client returns, and when it was allowed and last renewed, so that the owner can revoke the stale ones; the README says so. Unused permissions end after 30 days | `oauth-route.test.ts` |
-| Guessing the owner password on the consent page, or locking the owner out with it | Five tries for each request. After five wrong passwords all are refused for 15 minutes, and each further time twice as long, up to a day, so all 10,000 passwords of four digits take more than five years. A right password does not end the wait. They are counted apart from approvals, so a stranger can block connecting clients for a while, but not approvals | `oauth-route.test.ts` |
+| Guessing a PIN on the consent page, or filling the owner's chat with PINs | A PIN is 6 random digits and works once, for 5 minutes. Five wrong PINs end the request. A link sends at most 3 PINs and the server at most 10 in 10 minutes, so a stranger can delay connecting a client for a few minutes, but never guess a PIN (D37, D45) | `oauth-route.test.ts`, `owner-check.test.ts` |
 | Filling the volume or the memory with registrations | 30 registrations an hour, 100 clients, and bodies of at most 16 KB. Only clients that the owner never approved make room | `oauth-route.test.ts`, `oauth-store.test.ts` |
 
 ### A malicious or misled client
@@ -148,14 +148,14 @@ A client holds the token. It may be compromised, or instructed by a received mes
 
 | Threat | Protection | Tests |
 |---|---|---|
-| Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need a PIN from the owner's own chat, or the owner password without a reachable account, on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
-| Guessing the owner password | Five wrong passwords lock a request and all requests, for 15 minutes, then twice as long each time, up to a day. It is kept only as a scrypt hash. A password of 4 to 200 characters is used; one that breaks a rule, or equals the token, switches approvals and OAuth off, and the server keeps running | `approval-store.test.ts`, `configuration.test.ts` |
-| A false approval page, on another address, to catch the owner password | The real page is always on the address of `PUBLIC_URL`. **Accepted:** the owner checks the address before typing the password (README, Limitations) | None |
-| A misled client writes to strangers through an approved contact | Only the owner password approves a contact, for one account, and the page lists every number. The approval covers that contact alone, and clients can only take it back. **Accepted:** after approval, messages to that contact rely on the client's own prompt, like an existing chat | `approval-tools.test.ts`, `approved-contacts.test.ts` |
+| Deleting, writing to a new number or to several chats, removing an account, or other actions that are hard to undo | They need a PIN from the owner's own chat, on a page that no client can use alone. The page runs the action that was stored when the client asked, once | `approval-store.test.ts`, `approval-tools.test.ts`, `group-tools.test.ts`, `channel-tools.test.ts` |
+| Guessing a PIN on an approval or webhook page | Five wrong PINs end the request or the link. The PIN is compared in constant time, and the browser that typed it gets a session that only the link's own path receives, kept as a hash and ended with the link (D46) | `approval-store.test.ts`, `owner-check.test.ts`, `webhook-tools.test.ts` |
+| A false approval page, on another address, to catch a PIN | The real page is always on the address of `PUBLIC_URL`, and a PIN works only on the link it was sent for. **Accepted:** the owner checks the address before typing a PIN (README, Limitations) | None |
+| A misled client writes to strangers through an approved contact | Only a PIN from the owner's own chat approves a contact, for one account, and the page lists every number. The approval covers that contact alone, and clients can only take it back. **Accepted:** after approval, messages to that contact rely on the client's own prompt, like an existing chat | `approval-tools.test.ts`, `approved-contacts.test.ts` |
 | Sending the same message again and again | A repeat within 10 minutes is refused, and an unknown result is never repeated | `send-journal.test.ts`, `send-tools.test.ts` |
 | A single message to an existing chat that the owner did not want | Tools are marked as not read-only, so the client asks the owner. **Accepted:** an owner can turn those prompts off (README, Limitations) | `tool-annotations.test.ts` |
 | Using an account or an action that the owner did not allow | The guard in `src/server/tool-guard.ts` is the only place that decides. A tool that the client may not use does not exist for it, and every `account_id` is checked before the tool runs. A tool that is not marked counts as a change | `tool-guard.test.ts`, `oauth-route.test.ts` |
-| A client with browser tools opens an owner link itself, for example after a prompt injection | Its result says `human_only`, and the server instructions say never to open such links. The page needs a PIN that arrives in the owner's own WhatsApp chat as a security message. `AccountManager.port()` wraps every port in `shieldPort`, which hides these messages by ID, by a marker set before sending, and by their prefix, from every read, answers not found for every change or reply to them, and refuses texts with the prefix; the webhook listener drops them too. A PIN works for 5 minutes, once, for the action it names. **Accepted:** a client that disconnects every account turns the page back to the owner password, which it does not know (D45) | `shielded-port.test.ts`, `owner-check.test.ts`, `webhook-tools.test.ts`, `approval-tools.test.ts`, `oauth-route.test.ts` |
+| A client with browser tools opens an owner link itself, for example after a prompt injection | Its result says `human_only`, and the server instructions say never to open such links. The page needs a PIN that arrives in the owner's own WhatsApp chat as a security message. `AccountManager.port()` wraps every port in `shieldPort`, which hides these messages by ID and by their prefix, from every read, answers not found for every change or reply to them, and refuses texts with the prefix; the webhook listener drops them too. A PIN works for 5 minutes, once, for the action it names. Until the PIN, the page shows only its title and the PIN step, so a client that opens it learns nothing (D46). **Accepted:** a client that disconnects every account makes owner pages wait until the owner connects one again | `shielded-port.test.ts`, `owner-check.test.ts`, `webhook-tools.test.ts`, `approval-tools.test.ts`, `oauth-route.test.ts` |
 | A change the owner did not make goes unnoticed | After a webhook is added, changed or deleted, or an app is allowed, an alert goes to the owner's own chat, hidden from clients, with a one-time Disable link for 24 hours. A GET only shows the page; the button pauses the webhook or revokes the app without a PIN | `alerts.test.ts`, `webhook-tools.test.ts`, `oauth-route.test.ts` |
 | A page or anyone fills the owner's chat with PINs | A link sends at most 3 PINs, the server at most 10 in 10 minutes, and a new PIN deletes the previous one | `owner-check.test.ts` |
 
@@ -179,6 +179,7 @@ The attacker sends a message or a file to a connected account.
 | A media link that reaches someone else | **Accepted:** anyone with the link can download the file for 15 minutes. The link goes only to the client that asked | `media-links.test.ts` (expiry) |
 | A form posted from another site | Approval posts must come from the public origin, with at most 4 KB, and the page cannot be framed | `approval-tools.test.ts` |
 | Guessing or reusing a sign-in link, which shows the code that links a phone to the account | Tokens of 32 random bytes, valid for 10 minutes, never logged, and useless once the account is signed in or removed. The page runs no script, loads nothing from elsewhere and cannot be framed | `sign-in-links.test.ts`, `sign-in-route.test.ts`, `sign-in-page.test.ts` |
+| A stranger links their own WhatsApp to receive the PINs | No page adds the first account. Only `/local/sign-in` does, and it answers only a direct call from the same machine, with no forwarding header, and with `MCP_ACCESS_TOKEN`. Later accounts are added by a client that may manage, and every PIN page names the account it goes to | `local-sign-in.test.ts` |
 | A client asks for a pairing code for someone else's number | The code links that number to this server only if its owner types it on their phone, and WhatsApp says on the phone what it does. **Accepted:** the same as showing someone a QR code | `sign-in-route.test.ts` |
 
 ### Server to webhook endpoints
@@ -187,7 +188,7 @@ The attacker wants the account's messages to reach an endpoint of their choice, 
 
 | Threat | Protection | Tests |
 |---|---|---|
-| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only a PIN from the owner's own chat, bound to the host and chats shown, or the owner password without a reachable account, saves an endpoint, headers or a secret, and wrong passwords count with approvals. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
+| A misled client adds a webhook to an endpoint of the attacker | Clients only get a link. Only the browser that typed a PIN from the owner's own chat sees the page and saves an endpoint, headers or a secret, and five wrong PINs end the link. A client may choose chats, which still reach only the owner's endpoint | `webhook-tools.test.ts` |
 | A webhook that reaches the cloud metadata service, the host or a private network | Only https, and every address of the name must be public, checked again before each delivery. The request connects only to the checked addresses, and redirects are not followed. `http` and local addresses only in development | `endpoint.test.ts`, `webhook-tools.test.ts` |
 | A forged or replayed delivery at the owner's endpoint | The owner's headers, such as a token, travel only over https. With the owner's secret, each delivery is also signed with HMAC-SHA256 over its ID, time and body, as Standard Webhooks describes; the README shows how to check it and to refuse old times and repeated IDs. **Accepted:** without a secret, the receiver relies on its token alone | `endpoint.test.ts` (test vector), `dispatcher.test.ts` |
 | A delivery leaks the content of a message to whoever reads the endpoint's logs | Deliveries carry only IDs and times; the owner's system reads the message through MCP with its own permissions | `dispatcher.test.ts` |
@@ -488,7 +489,7 @@ Tested with a real number: the page opened through the public address with its Q
 
 ## OAuth and permissions
 
-The server is its own authorization server, as the MCP authorization specification describes it (decision D36). It is on when `OWNER_PASSWORD` is set; `MCP_ACCESS_TOKEN` keeps working for clients that cannot use OAuth, with every permission.
+The server is its own authorization server, as the MCP authorization specification describes it (decision D36). It is always on; `MCP_ACCESS_TOKEN` keeps working for clients that cannot use OAuth, with every permission.
 
 ```mermaid
 sequenceDiagram
@@ -499,7 +500,9 @@ sequenceDiagram
     Server-->>Client: 401 and where the metadata is
     Client->>Server: Metadata, then register
     Client->>Owner: Opens /oauth/authorize
-    Owner->>Server: Accounts, actions and owner password
+    Owner->>Server: Send PIN, then the PIN from the own chat
+    Server-->>Owner: The client's request
+    Owner->>Server: Accounts and actions
     Server-->>Client: Code, through the owner's browser
     Client->>Server: Code and PKCE verifier
     Server-->>Client: Access token and refresh token
@@ -523,7 +526,7 @@ sequenceDiagram
 - Removing an account takes it from every client. A client that loses its last account has none, and never all.
 - The consent page alone names the client's address in `form-action`, because browsers otherwise block the redirect after the form.
 
-Tested with the official MCP client SDK, which discovered the server, registered, signed in, and refreshed by itself after a restart. Tested in Chromium against a throwaway server: the page fits a width of 360 pixels, a wrong password was refused, allowing led back to the client with a code, the token listed 23 tools and none that sends or manages, and denying led back with an error. Each of 18 checks was then broken on purpose: the tests noticed 16, and the other two are repeated by a second check. ChatGPT, Codex and Claude Code themselves were not connected yet (#16).
+Tested with the official MCP client SDK, which discovered the server, registered, signed in, and refreshed by itself after a restart. Tested in Chromium against a throwaway server: the page fits a width of 360 pixels, a wrong PIN was refused, allowing led back to the client with a code, the token listed 23 tools and none that sends or manages, and denying led back with an error. Each of 18 checks was then broken on purpose: the tests noticed 16, and the other two are repeated by a second check. ChatGPT, Codex and Claude Code themselves were not connected yet (#16).
 
 ## Approval outside the conversation
 
@@ -539,27 +542,30 @@ sequenceDiagram
     Server-->>Client: approval_id and link
     Client-->>Owner: The link
     Owner->>Server: Open the page
-    Server-->>Owner: Account, chat and content, escaped
+    Server-->>Owner: Only the PIN step
     Owner->>Server: Pick an account, Send PIN
     Server->>Owner: PIN in the account's own chat, hidden from clients
-    Owner->>Server: Approve with the PIN, or OWNER_PASSWORD without an account
+    Owner->>Server: The PIN
+    Server-->>Owner: Account, chat and content, escaped
+    Owner->>Server: Approve
     Server->>Server: Run the stored action once
     Client->>Server: wa_get_approval
     Server-->>Client: done and the result
 ```
 
-- `OWNER_PASSWORD` is optional. Without it, these tools refuse. It must differ from `MCP_ACCESS_TOKEN`, which clients know. The server keeps only a scrypt hash with a random salt, and compares in constant time.
 - A request names a public ID for the client and a secret token of 32 random bytes for the page. It runs the action that was stored when the client asked, so the client cannot change it afterwards. It runs at most once: the state changes before the action starts.
-- A request expires after 10 minutes. Five wrong passwords lock it, and also every approval, for 15 minutes, then twice as long each time, up to a day. Wrong passwords are forgotten after a week without one, and a restart ends a wait. At most 200 requests are kept, in memory, so a restart forgets them.
+- A request expires after 10 minutes. Five wrong PINs lock it. Decline needs no PIN. At most 200 requests are kept, in memory, so a restart forgets them.
 - The page has no script, a CSP of `default-src 'none'`, no framing, and forms only to itself. Every value is escaped. Posts must come from the public origin, and a form larger than 4 KB is refused.
 - An approved send uses the same journal as ordinary sends, so an unknown result is reported and never repeated. Messages to several chats are sent one after another, and each gets its own result.
 - A failed action shows only messages that were written for the caller.
 
-Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message, a wrong password got 403, and the right one deleted the message for everyone in 0.3 seconds. With the published 0.2.0 and a throwaway password, pressing Approve in Chromium removed a test account. WhatsApp Web listed the message for a few more seconds before it disappeared.
+Tested with a real account in its own chat, by a script that posted the form with the public origin: the page showed the message only after the PIN, a wrong PIN got 403, and Approve deleted the message for everyone in 0.3 seconds. WhatsApp Web listed the message for a few more seconds before it disappeared.
 
 ## Owner check
 
-`src/owner-check` confirms the owner on the approval, webhook and consent pages (D45). `SelfChatMessenger` writes security messages to an account's own chat through `AccountManager.ownerPort()`, the only port without the shield: it registers a random marker before sending and the message ID after, and the text starts with `🔐 wa-mcp`. `OwnerCheck` keeps one PIN state per link in memory, keyed by page and token: the PIN, its account, the action line it was sent for, and its expiry. Wrong PINs use the page's own attempt counter; a used, expired or replaced PIN is deleted for everyone, best effort. `OwnerAlerts` and `DisableLinks` send the alert after a change and serve `/disable/<token>`, which needs the public origin for its POST. All of it is in memory: a restart ends PINs and Disable links, and the prefix keeps old security messages hidden.
+`src/owner-check` confirms the owner on the approval, webhook and consent pages (D45). `SelfChatMessenger` writes security messages to an account's own chat through `AccountManager.ownerPort()`, the only port without the shield: it registers the message ID after sending, and the text starts with `🔐 wa-mcp`. `OwnerCheck` keeps one PIN state per link in memory, keyed by page and token: the PIN, its account, the action line it was sent for, and its expiry. Wrong PINs use the page's own attempt counter; a used, expired or replaced PIN is deleted for everyone, best effort. `OwnerAlerts` and `DisableLinks` send the alert after a change and serve `/disable/<token>`, which needs the public origin for its POST. Until the right PIN, a page shows only its title, one line and the PIN step. The right PIN gives the browser a session cookie named after the link, with `HttpOnly`, `Secure`, `SameSite=Strict` and the page's own `Path`; it lasts 30 minutes at most and ends with the link, and the server keeps only its hash (D46). All of it is in memory: a restart ends PINs, sessions and Disable links, and the prefix keeps old security messages hidden.
+
+With no connected account, owner pages say to connect one first. `node dist/connect-account.js <name>`, run inside the container, posts to `/local/sign-in` on `127.0.0.1` with `MCP_ACCESS_TOKEN`. The server adds the account, or reuses one with that name, starts it and answers with a sign-in link, which the command prints.
 
 ## Webhooks
 
@@ -574,7 +580,8 @@ sequenceDiagram
     Client->>Server: wa_get_webhook_setup_link
     Server-->>Client: One-time link
     Client-->>Owner: The link
-    Owner->>Server: Address, own headers and secret, OWNER_PASSWORD
+    Owner->>Server: Send PIN, then the PIN from the own chat
+    Owner->>Server: Address, own headers and secret
     Server->>Server: Check the address and store
     Client->>Server: wa_set_webhook_chats
     Note over Server: Later, someone writes in a chosen chat
@@ -588,7 +595,7 @@ sequenceDiagram
 - For a webhook with chosen chats, the server asks WhatsApp Web once for the other ID of a person, with `getContactLidAndPhone`, because a chat chosen as `923001234567@c.us` can receive a message as `123@lid`. Groups need no lookup, and a lookup that fails or takes 10 seconds keeps only the chat's own ID.
 - A delivery holds only the IDs of the account, the chat, the sender and the message, and the time; the owner's system reads the message through MCP. It is stored before it is sent, so that a restart sends it. Deliveries go out at once and side by side, up to 16 at a time, so messages that arrive together are reported together; each failed one is tried again on its own. A try that ends without a status from 200 to 299 is repeated after 5 seconds, 30 seconds, 2, 10, 30 and 60 minutes. A failed delivery counts against the webhook, and a successful one resets the count.
 - Pausing a webhook, changing its endpoint, headers or secret, or turning it off cancels its waiting deliveries, so old messages never arrive late at a new address.
-- The page asks in four numbered steps: a name, the web address, the chats, and the confirmation: a PIN from the owner's own chat, or the owner password without a reachable account (D45). The form is checked before a PIN is sent or used, and a PIN for an existing webhook also deletes it. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
+- The page opens only after a PIN from the owner's own chat (D46), then asks in three numbered steps: a name, the web address and the chats. Saving needs no second confirmation. The same session also deletes an existing webhook. Headers, the signing secret and chat IDs typed by hand sit under "More options". It lists up to 500 chats of the account as rows with a round letter avatar, newest first, groups apart from contacts. It works also while the account is disconnected, without the list.
 
 ## Environments
 
@@ -645,7 +652,7 @@ A backup made with `tar` from the stopped container was 91 MB for one account. A
 
 ### Behind another proxy
 
-Caddy can be left out where another proxy owns ports 80 and 443: `docker compose up wa-mcp` starts only the server, on `127.0.0.1`. The server reads no forwarded header and trusts no proxy. It checks `Host` and, for forms and browsers, `Origin`, and builds every link from `PUBLIC_URL`. So a forged `X-Forwarded-*` header changes nothing, and the server knows no client address: its limits for registrations and passwords count all clients together.
+Caddy can be left out where another proxy owns ports 80 and 443: `docker compose up wa-mcp` starts only the server, on `127.0.0.1`. The server reads no forwarded header and trusts no proxy. It checks `Host` and, for forms and browsers, `Origin`, and builds every link from `PUBLIC_URL`. So a forged `X-Forwarded-*` header changes nothing, and the server knows no client address: its limits for registrations and PINs count all clients together.
 
 On the owner's server, the published 0.2.0 ran behind nginx 1.28.3 on Ubuntu, with a certificate from Let's Encrypt; from outside, HTTP redirected, a request without a token got 401, and TLS 1.0 and 1.1 were refused. Tried with the block and the certbot command of the README, taken from the file: nginx 1.22.1 and certbot 2.1.0 on Debian, against Pebble, the test server of Let's Encrypt, which checked the domain over HTTP. The certificate was issued and installed without a question, HTTP redirected to HTTPS, and the tools, OAuth and a request of 20 MB worked through nginx.
 

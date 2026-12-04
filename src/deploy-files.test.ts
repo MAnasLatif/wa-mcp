@@ -175,7 +175,7 @@ describe("files for running the published image", () => {
       MCP_ACCESS_TOKEN: "x".repeat(64),
     });
 
-    expect(configuration).toMatchObject({ port: 3000, ownerPassword: undefined });
+    expect(configuration).toMatchObject({ port: 3000 });
   });
 
   it("gives nginx the limits that the server has", () => {

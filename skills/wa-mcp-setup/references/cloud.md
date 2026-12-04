@@ -93,7 +93,7 @@ set_env PUBLIC_URL https://wa.example.com
 set_env MCP_ACCESS_TOKEN "$(openssl rand -hex 32)"
 ```
 
-For 3 or more numbers, also `set_env MEMORY 3g` (4 numbers), or about 700 MB more for each. Then set the owner password as SKILL.md says, in **The two secrets**: first offer that the user runs the command themselves in this machine's terminal or browser console. Check every setting with `env_is_set`.
+For 3 or more numbers, also `set_env MEMORY 3g` (4 numbers), or about 700 MB more for each. Check every setting with `env_is_set`.
 
 ## 7. Start
 

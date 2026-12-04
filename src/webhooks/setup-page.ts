@@ -1,4 +1,3 @@
-import { CONFIRM_STYLE } from "../owner-check/owner-check-page.js";
 import { avatar, escapeHtml, page } from "../server/html-page.js";
 import type { Webhook } from "./webhook-store.js";
 
@@ -7,7 +6,7 @@ const STYLE = `
 .chats{max-height:360px;overflow:auto;margin-top:4px}
 .chats h3{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}
 textarea{min-height:80px}
-${CONFIRM_STYLE}`;
+`;
 
 export interface ChatOption {
   readonly id: string;
@@ -27,8 +26,6 @@ export interface FormValues {
 }
 
 export interface FormView {
-  /** The confirm step: a PIN from WhatsApp, or the owner password. */
-  readonly confirm: string;
   readonly isNew: boolean;
   readonly accountName: string;
   readonly expiresAt: string;
@@ -122,8 +119,6 @@ ${currentAuth(view)}
 <textarea id="other_chats" name="other_chats" placeholder="923001234567@c.us">${escapeHtml(values.otherChats)}</textarea>
 <p class="hint">One per line, such as 923001234567@c.us for a person or 1203630@g.us for a group.</p>
 </details>
-${step(4, "Confirm")}
-${view.confirm}
 <div class="actions">
 <button class="approve" type="submit" name="action" value="save">Save webhook</button>
 ${remove}
@@ -168,16 +163,9 @@ export function notFoundPage(): string {
   );
 }
 
-export function unavailablePage(): string {
-  return page(
-    "Webhooks are off",
-    `<h1>Webhooks are off</h1><p class="muted">Set OWNER_PASSWORD on the server to add webhooks.</p>`,
-  );
-}
-
 export function lockedPage(): string {
   return page(
     "Link locked",
-    `<h1>This link is locked</h1><p class="muted">Too many wrong PINs or passwords were typed. Nothing was changed. Ask your AI assistant for a new link.</p>`,
+    `<h1>This link is locked</h1><p class="muted">Too many wrong PINs were typed. Nothing was changed. Ask your AI assistant for a new link.</p>`,
   );
 }

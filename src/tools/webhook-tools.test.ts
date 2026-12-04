@@ -1,5 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, request as httpRequest, type Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import type { SendRequest, WhatsAppPort } from "../accounts/whatsapp-port.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
 import { chat, FakePort, fakeSessionFactory, message } from "../testing/fake-whatsapp.js";
+import { cookieOf, lastPin, page, unlock } from "../testing/owner-page.js";
 import { sign } from "../webhooks/signature.js";
 
 /**
@@ -22,51 +23,6 @@ function eventually<T>(check: () => T | Promise<T>): Promise<T> {
 }
 
 const TOKEN = "test-token-".padEnd(64, "x");
-const PASSWORD = "the owner's own password";
-
-interface Reply {
-  readonly status: number;
-  readonly body: string;
-}
-
-function page(
-  url: string,
-  port: number,
-  options: { body?: string; origin?: string; method?: string } = {},
-): Promise<Reply> {
-  const { body } = options;
-  return new Promise((resolve, reject) => {
-    const outgoing = httpRequest(
-      {
-        host: "127.0.0.1",
-        port,
-        path: new URL(url).pathname,
-        method: options.method ?? (body === undefined ? "GET" : "POST"),
-        headers: {
-          host: "localhost",
-          ...(options.origin === undefined ? {} : { origin: options.origin }),
-          ...(body === undefined
-            ? {}
-            : {
-                "content-type": "application/x-www-form-urlencoded",
-                "content-length": String(Buffer.byteLength(body)),
-              }),
-        },
-      },
-      (response) => {
-        let text = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk: string) => {
-          text += chunk;
-        });
-        response.on("end", () => resolve({ status: response.statusCode ?? 0, body: text }));
-      },
-    );
-    outgoing.on("error", reject);
-    outgoing.end(body);
-  });
-}
-
 function form(fields: ReadonlyArray<readonly [string, string]>): string {
   return new URLSearchParams(fields as Array<[string, string]>).toString();
 }
@@ -86,9 +42,9 @@ describe("webhook tools and setup page", () => {
   let endpoint: string;
   let logs: string;
 
-  async function boot(
-    options: { ownerPassword?: string | null } = {},
-  ): Promise<{ id: string; port: FakePort; serverPort: number }> {
+  let owner: { id: string; port: FakePort; serverPort: number };
+
+  async function boot(): Promise<{ id: string; port: FakePort; serverPort: number }> {
     dataDirectory = await mkdtemp(join(tmpdir(), "wa-mcp-webhook-tools-"));
     const ports = new Map<string, WhatsAppPort>();
     events = [];
@@ -106,13 +62,11 @@ describe("webhook tools and setup page", () => {
     });
     await new Promise<void>((resolve) => receiver?.listen(0, "127.0.0.1", resolve));
     endpoint = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/hook`;
-    const password = options.ownerPassword === undefined ? PASSWORD : options.ownerPassword;
     server = await start(
       {
         NODE_ENV: "development",
         PUBLIC_URL: "http://localhost",
         MCP_ACCESS_TOKEN: TOKEN,
-        ...(password === null ? {} : { OWNER_PASSWORD: password }),
       },
       createLogger({
         write: (line: string) => {
@@ -136,8 +90,6 @@ describe("webhook tools and setup page", () => {
     const added = await call("wa_add_account", { name: "Personal" });
     const id = String(added.data["id"]);
     const port = new FakePort();
-    // Without an own chat, owner pages ask for the owner password, which these tests type.
-    port.self = null;
     port.chats = [
       chat("923001234567@c.us", { name: "Ali <b>", lastActivity: "2026-12-01T09:00:00.000Z" }),
       chat("1203630@g.us", { name: "Family", lastActivity: "2026-12-01T10:00:00.000Z" }),
@@ -146,7 +98,17 @@ describe("webhook tools and setup page", () => {
     ports.set(id, port);
     await call("wa_connect_account", { account_id: id });
     events.at(-1)?.onReady();
-    return { id, port, serverPort: server.port };
+    owner = { id, port, serverPort: server.port };
+    return owner;
+  }
+
+  /** Opens an owner page with a PIN from the owner's own chat, as the owner does. */
+  const open = (url: string) => unlock(url, owner.serverPort, owner.port, owner.id);
+
+  /** Opens the setup page and posts the form, as the owner does. */
+  async function submit(url: string, fields: ReadonlyArray<readonly [string, string]>) {
+    const { cookie } = await open(url);
+    return page(url, owner.serverPort, { origin: "http://localhost", cookie, body: form(fields) });
   }
 
   afterEach(async () => {
@@ -195,7 +157,16 @@ describe("webhook tools and setup page", () => {
     const url = await setupLink(id);
     expect(url).toMatch(/^http:\/\/localhost\/webhooks\/[A-Za-z0-9_-]{43}$/);
 
-    const shown = await page(url, serverPort);
+    // The link alone shows only the PIN step: no chat, group or form.
+    const gate = await page(url, serverPort);
+    expect(gate.status).toBe(200);
+    expect(gate.body).toContain("Add a webhook");
+    expect(gate.body).toContain("Send PIN");
+    expect(gate.body).not.toContain("Family");
+    expect(gate.body).not.toContain("Ali");
+    expect(gate.body).not.toContain('name="url"');
+
+    const { reply: shown } = await open(url);
     expect(shown.status).toBe(200);
     expect(shown.body).toContain("Add a webhook");
     expect(shown.body).toContain("Ali &lt;b&gt;");
@@ -203,20 +174,16 @@ describe("webhook tools and setup page", () => {
     expect(shown.body).toContain('value="1203630@g.us"');
     expect(shown.body).not.toContain("status@broadcast");
 
-    const saved = await page(url, serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["chats", "selected"],
-        ["chat", "923001234567@c.us"],
-        ["other_chats", "555@lid\n"],
-        ["headers", "Authorization: Bearer receiver-token"],
-        ["secret", OWN_SECRET],
-        ["password", PASSWORD],
-        ["action", "save"],
-      ]),
-    });
+    const saved = await submit(url, [
+      ["name", "Orders"],
+      ["url", endpoint],
+      ["chats", "selected"],
+      ["chat", "923001234567@c.us"],
+      ["other_chats", "555@lid\n"],
+      ["headers", "Authorization: Bearer receiver-token"],
+      ["secret", OWN_SECRET],
+      ["action", "save"],
+    ]);
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Webhook added");
     expect(saved.body).toContain("Authorization");
@@ -294,21 +261,18 @@ describe("webhook tools and setup page", () => {
 
   it("changes a webhook on its own link, keeps or removes its credentials, and deletes it there", async () => {
     const { id, serverPort } = await boot();
-    const created = await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["headers", "X-Api-Key: one"],
-        ["secret", OWN_SECRET],
-        ["password", PASSWORD],
-      ]),
-    });
+    const created = await submit(await setupLink(id), [
+      ["name", "Orders"],
+      ["url", endpoint],
+      ["chats", "all"],
+      ["headers", "X-Api-Key: one"],
+      ["secret", OWN_SECRET],
+    ]);
     const webhookId = String(/whk_[0-9a-f]{16}/.exec(created.body)?.[0]);
 
     const editUrl = await setupLink(id, webhookId);
-    const shown = await page(editUrl, serverPort);
+    expect((await page(editUrl, serverPort)).body).not.toContain(endpoint);
+    const { reply: shown } = await open(editUrl);
     expect(shown.body).toContain("Change a webhook");
     expect(shown.body).toContain(`value="${endpoint}"`);
     expect(shown.body).toContain('value="all" checked');
@@ -316,56 +280,38 @@ describe("webhook tools and setup page", () => {
     expect(shown.body).not.toContain("one</");
     expect(shown.body).not.toContain(OWN_SECRET);
 
-    const kept = await page(editUrl, serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Sales"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["password", PASSWORD],
-      ]),
-    });
+    const kept = await submit(editUrl, [
+      ["name", "Sales"],
+      ["url", endpoint],
+      ["chats", "all"],
+    ]);
     expect(kept.body).toContain("Webhook changed");
     expect((await call("wa_list_webhooks")).data).toMatchObject({
       webhooks: [{ name: "Sales", header_names: ["X-Api-Key"], signed: true }],
     });
 
-    await page(await setupLink(id, webhookId), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Sales"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["remove_headers", "yes"],
-        ["remove_secret", "yes"],
-        ["password", PASSWORD],
-      ]),
-    });
+    await submit(await setupLink(id, webhookId), [
+      ["name", "Sales"],
+      ["url", endpoint],
+      ["chats", "all"],
+      ["remove_headers", "yes"],
+      ["remove_secret", "yes"],
+    ]);
     expect((await call("wa_list_webhooks")).data).toMatchObject({
       webhooks: [{ header_names: [], signed: false }],
     });
 
-    const removed = await page(await setupLink(id, webhookId), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["action", "delete"],
-        ["password", PASSWORD],
-      ]),
-    });
+    const removed = await submit(await setupLink(id, webhookId), [["action", "delete"]]);
     expect(removed.body).toContain("Webhook deleted");
     expect((await call("wa_list_webhooks")).data["count"]).toBe(0);
   });
 
   it("creates a webhook with only a name and an address, and chooses its chats in the chat", async () => {
-    const { id, serverPort } = await boot();
-    const created = await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["password", PASSWORD],
-      ]),
-    });
+    const { id } = await boot();
+    const created = await submit(await setupLink(id), [
+      ["name", "Orders"],
+      ["url", endpoint],
+    ]);
     expect(created.body).toContain("None yet");
     const webhookId = String(/whk_[0-9a-f]{16}/.exec(created.body)?.[0]);
     receive("923001234567@c.us", "Before");
@@ -401,14 +347,18 @@ describe("webhook tools and setup page", () => {
     ).toBe(true);
   });
 
-  it("confirms with a PIN in the owner's own chat, which no client can read, and alerts after", async () => {
+  it("opens with a PIN in the owner's own chat, which no client can read, and alerts after", async () => {
     const { id, port, serverPort } = await boot();
     const self = "923009998877@c.us";
     port.self = self;
     port.chats = [...port.chats, chat(self, { name: "You" })];
     const url = await setupLink(id);
-    const post = (fields: ReadonlyArray<readonly [string, string]>) =>
-      page(url, serverPort, { origin: "http://localhost", body: form(fields) });
+    const post = (fields: ReadonlyArray<readonly [string, string]>, cookie?: string) =>
+      page(url, serverPort, {
+        origin: "http://localhost",
+        body: form(fields),
+        ...(cookie === undefined ? {} : { cookie }),
+      });
     const filled: ReadonlyArray<readonly [string, string]> = [
       ["name", "Orders"],
       ["url", endpoint],
@@ -416,21 +366,27 @@ describe("webhook tools and setup page", () => {
     ];
 
     const shown = await page(url, serverPort);
-    // The chat list may name the own chat; the account picker shows only the masked number.
-    const picker = /<fieldset class="owner-check">[\s\S]*?<\/fieldset>/.exec(shown.body)?.[0] ?? "";
-    expect(picker).toContain("+92 •••• 8877");
-    expect(picker).not.toContain("923009998877");
+    expect(shown.body).toContain("+92 •••• 8877");
+    expect(shown.body).not.toContain("923009998877");
     expect(shown.body).not.toContain('name="password"');
+    // Without the PIN, a filled form saves nothing.
+    expect((await post(filled)).status).toBe(403);
+    expect((await call("wa_list_webhooks")).data["webhooks"]).toEqual([]);
 
-    const asked = await post([...filled, ["pin_account", id], ["owner_check", "send_pin"]]);
+    const asked = await post([
+      ["pin_account", id],
+      ["owner_check", "send_pin"],
+    ]);
     expect(asked.status).toBe(200);
-    expect(asked.body).toContain("A PIN is on its way");
+    expect(asked.body).toContain("PIN sent to your own chat");
     const [pinMessage] = port.sent as [SendRequest];
     expect(pinMessage.chatId).toBe(self);
-    expect(pinMessage.text).toMatch(new RegExp(`^${SECURITY_PREFIX} #[0-9a-f]{12}\n`));
-    const host = new URL(endpoint).host;
-    expect(pinMessage.text).toContain(`to add a webhook on Personal → host ${host}, chats: all.`);
-    const pin = /PIN \*(\d{6})\*/.exec(pinMessage.text ?? "")?.[1] ?? "";
+    expect(pinMessage.text).toMatch(
+      new RegExp(
+        `^${SECURITY_PREFIX} PIN\n\n\\*\\d{3} \\d{3}\\*\n\nOpens the page that adds a webhook for Personal\\.`,
+      ),
+    );
+    const pin = lastPin(port);
     expect(logs).not.toContain(pin);
 
     // WhatsApp shows the PIN in the owner's own chat; no client can read it there.
@@ -440,9 +396,9 @@ describe("webhook tools and setup page", () => {
     ]);
     const read = await call("wa_read_messages", { account_id: id, chat_id: self });
     expect(read.text).toContain("My own note");
-    expect(read.text).not.toContain(pin);
-    expect((await call("wa_search_messages", { account_id: id, query: pin })).text).not.toContain(
-      pin,
+    expect(read.text).not.toContain(pin.slice(0, 3));
+    expect((await call("wa_search_messages", { account_id: id, query: "PIN" })).text).not.toContain(
+      pin.slice(0, 3),
     );
     expect(
       (
@@ -454,28 +410,28 @@ describe("webhook tools and setup page", () => {
       ).isError,
     ).toBe(true);
 
-    expect((await post([...filled, ["password", PASSWORD]])).status).toBe(400);
-    const wrong = await post([...filled, ["pin", pin === "000000" ? "111111" : "000000"]]);
+    const wrong = await post([["pin", pin === "000000" ? "111111" : "000000"]]);
     expect(wrong.status).toBe(403);
     expect(wrong.body).toContain("Wrong PIN. 4 attempts are left");
-    const changed = await post([
-      ["name", "Orders"],
-      ["url", "http://127.0.0.1:9/other"],
-      ["chats", "all"],
-      ["pin", pin],
-    ]);
-    expect(changed.body).toContain("The form changed after the PIN was sent");
-    expect((await call("wa_list_webhooks")).data["webhooks"]).toEqual([]);
 
-    const saved = await post([...filled, ["pin", pin]]);
+    const opened = await post([["pin", pin]]);
+    expect(opened.status).toBe(200);
+    expect(opened.body).toContain('name="url"');
+    expect(port.changes).toContain(`delete:true_${self}_SENT1:true`);
+    const cookie = cookieOf(opened);
+    // The same link in another browser still opens nothing.
+    expect((await post(filled)).status).toBe(403);
+
+    const saved = await post(filled, cookie);
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Webhook added");
-    expect(port.changes).toContain(`delete:true_${self}_SENT1:true`);
     expect((await page(url, serverPort)).status).toBe(404);
 
     await eventually(() => expect(port.sent).toHaveLength(2));
     const alert = port.sent[1]?.text ?? "";
+    const host = new URL(endpoint).host;
     expect(port.sent[1]?.chatId).toBe(self);
+    expect(alert).toMatch(new RegExp(`^${SECURITY_PREFIX} alert\n\n`));
     expect(alert).toContain(`Webhook added on *Personal*: "Orders" → host ${host}, chats: all.`);
     const disable = /http:\/\/localhost\/disable\/[\w-]{43}/.exec(alert)?.[0] ?? "";
     expect(disable).not.toBe("");
@@ -500,35 +456,37 @@ describe("webhook tools and setup page", () => {
     );
   });
 
-  it("saves nothing without the right password, and locks the link after five wrong ones", async () => {
-    const { id, serverPort } = await boot();
+  it("locks the link after five wrong PINs, and saves nothing", async () => {
+    const { id, port, serverPort } = await boot();
     const url = await setupLink(id);
-    const fields = (password: string) =>
-      form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["password", password],
-      ]);
+    const post = (fields: ReadonlyArray<readonly [string, string]>) =>
+      page(url, serverPort, { origin: "http://localhost", body: form(fields) });
+    await post([
+      ["pin_account", id],
+      ["owner_check", "send_pin"],
+    ]);
+    const wrong = lastPin(port) === "000000" ? "111111" : "000000";
 
-    const wrong = await page(url, serverPort, { origin: "http://localhost", body: fields("nope") });
-    expect(wrong.status).toBe(403);
-    expect(wrong.body).toContain("4 attempts are left");
-    expect(wrong.body).toContain(`value="${endpoint}"`);
+    const first = await post([["pin", wrong]]);
+    expect(first.status).toBe(403);
+    expect(first.body).toContain("4 attempts are left");
     for (let index = 0; index < 3; index += 1) {
-      await page(url, serverPort, { origin: "http://localhost", body: fields("nope") });
+      await post([["pin", wrong]]);
     }
-    const locked = await page(url, serverPort, { origin: "http://localhost", body: fields("x") });
+    const locked = await post([["pin", wrong]]);
     expect(locked.body).toContain("This link is locked");
     expect((await page(url, serverPort)).status).toBe(404);
-
-    // Five wrong passwords also lock every page for a while, approvals included.
-    const later = await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: fields(PASSWORD),
-    });
-    expect(later.status).toBe(429);
     expect((await call("wa_list_webhooks")).data["count"]).toBe(0);
+  });
+
+  it("says to connect an account first when no account can get a PIN", async () => {
+    const { id, port, serverPort } = await boot();
+    port.self = null;
+
+    const gate = await page(await setupLink(id), serverPort);
+
+    expect(gate.body).toContain("Connect an account first");
+    expect(gate.body).not.toContain("Send PIN");
   });
 
   it("refuses a form from another site", async () => {
@@ -536,7 +494,7 @@ describe("webhook tools and setup page", () => {
 
     const reply = await page(await setupLink(id), serverPort, {
       origin: "https://evil.example",
-      body: form([["password", PASSWORD]]),
+      body: form([["pin", "123456"]]),
     });
 
     expect(reply.status).toBe(403);
@@ -549,21 +507,17 @@ describe("webhook tools and setup page", () => {
     [[["secret", "short"]], "16 to 256 characters"],
     [[["other_chats", "not a chat"]], "is not a chat ID"],
   ] as const)("shows a problem with the form and keeps the input: %j", async (change, problem) => {
-    const { id, serverPort } = await boot();
+    const { id } = await boot();
     const values = new Map<string, string>([
       ["name", "Orders"],
       ["url", endpoint],
       ["chats", "all"],
-      ["password", PASSWORD],
     ]);
     for (const [key, value] of change) {
       values.set(key, value);
     }
 
-    const reply = await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: form([...values]),
-    });
+    const reply = await submit(await setupLink(id), [...values]);
 
     expect(reply.status).toBe(400);
     expect(reply.body).toContain(problem);
@@ -573,20 +527,12 @@ describe("webhook tools and setup page", () => {
   it("shows the page without chats for an account that is not connected", async () => {
     const { id, serverPort } = await boot();
     const url = await setupLink(id);
+    const { cookie } = await open(url);
     await call("wa_disconnect_account", { account_id: id });
 
-    const shown = await page(url, serverPort);
+    const shown = await page(url, serverPort, { cookie });
 
     expect(shown.body).toContain("its chats cannot be listed");
-  });
-
-  it("turns webhooks off without an owner password", async () => {
-    const { id, serverPort } = await boot({ ownerPassword: null });
-
-    expect((await call("wa_get_webhook_setup_link", { account_id: id })).text).toContain(
-      "Webhooks are off",
-    );
-    expect((await page("http://localhost/webhooks/x", serverPort)).status).toBe(503);
   });
 
   it("refuses unknown accounts, webhooks and links", async () => {
@@ -620,15 +566,11 @@ describe("webhook tools and setup page", () => {
     expect(tooLarge.status).toBe(413);
     expect(tooLarge.body).toContain("The form was too large.");
 
-    const created = await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["password", PASSWORD],
-      ]),
-    });
+    const created = await submit(await setupLink(id), [
+      ["name", "Orders"],
+      ["url", endpoint],
+      ["chats", "all"],
+    ]);
     const webhookId = String(/whk_[0-9a-f]{16}/.exec(created.body)?.[0]);
     const editUrl = await setupLink(id, webhookId);
     await call("wa_delete_webhook", { webhook_id: webhookId });
@@ -637,25 +579,15 @@ describe("webhook tools and setup page", () => {
   });
 
   it("deletes the webhooks of an account that is removed", async () => {
-    const { id, serverPort } = await boot();
-    await page(await setupLink(id), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["name", "Orders"],
-        ["url", endpoint],
-        ["chats", "all"],
-        ["password", PASSWORD],
-      ]),
-    });
+    const { id } = await boot();
+    await submit(await setupLink(id), [
+      ["name", "Orders"],
+      ["url", endpoint],
+      ["chats", "all"],
+    ]);
 
     const asked = await call("wa_remove_account", { account_id: id });
-    const approved = await page(String(asked.data["approval_url"]), serverPort, {
-      origin: "http://localhost",
-      body: form([
-        ["decision", "approve"],
-        ["password", PASSWORD],
-      ]),
-    });
+    const approved = await submit(String(asked.data["approval_url"]), [["decision", "approve"]]);
     expect(approved.body).toContain("Approved and done");
 
     expect((await call("wa_list_webhooks")).data["count"]).toBe(0);

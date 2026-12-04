@@ -33,7 +33,6 @@ describe("loadConfiguration", () => {
       port: 8080,
       publicUrl: new URL("https://wa.example.com"),
       accessToken: ACCESS_TOKEN,
-      ownerPassword: undefined,
     });
   });
 
@@ -66,37 +65,6 @@ describe("loadConfiguration", () => {
     expect(loadConfiguration(variables)).not.toHaveProperty("chromeSandbox");
     expect(loadConfiguration(variables)).not.toHaveProperty("dataDirectory");
     expect(problemsWith({ ...variables, PUBLIC_URL: "" })).toEqual(["PUBLIC_URL is required"]);
-  });
-
-  it.each(["1234", "abcd", "café", "😀😀😀😀", "x".repeat(200)])(
-    "accepts the owner password %j",
-    (password) => {
-      const configuration = loadConfiguration({ ...validVariables(), OWNER_PASSWORD: password });
-      expect(configuration.ownerPassword).toBe(password);
-      expect(configuration.ownerPasswordProblem).toBeUndefined();
-    },
-  );
-
-  it.each([
-    ["123", "too_short"],
-    ["😀😀😀", "too_short"],
-    ["x".repeat(201), "too_long"],
-    [ACCESS_TOKEN, "same_as_access_token"],
-  ])("does not use the owner password %j, and does not stop for it", (password, problem) => {
-    const configuration = loadConfiguration({ ...validVariables(), OWNER_PASSWORD: password });
-
-    expect(configuration.ownerPassword).toBeUndefined();
-    expect(configuration.ownerPasswordProblem).toBe(problem);
-    const { accessToken: _token, ...rest } = configuration;
-    expect(JSON.stringify(rest)).not.toContain(password);
-  });
-
-  it("treats an empty owner password as none", () => {
-    for (const password of [undefined, "", "   "]) {
-      const configuration = loadConfiguration({ ...validVariables(), OWNER_PASSWORD: password });
-      expect(configuration).toMatchObject({ ownerPassword: undefined });
-      expect(configuration.ownerPasswordProblem).toBeUndefined();
-    }
   });
 
   it("ignores surrounding spaces", () => {

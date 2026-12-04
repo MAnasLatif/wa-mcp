@@ -19,14 +19,14 @@ On a cloud server, also `docker compose logs --tail 100 caddy`. `curl http://127
 | `port 3000 is already allocated` | Another program uses port 3000 on this machine. Stop it, or `set_env PORT 3001` and use port 3001 in `PUBLIC_URL` and the app addresses |
 | `docker compose up` cannot read `chromium-seccomp.json` | Download it into the folder with `compose.yaml`, as in the setup |
 | `docker compose pull` says `denied` | An old sign-in to `ghcr.io` is used. Run `docker logout ghcr.io`; the image needs none |
-| The log says `owner_password_not_used`, and approvals and sign-in are off | The owner password breaks a rule, which the log names: 4 to 200 characters, and different from the token. Set it again as SKILL.md says, then start again |
+| A page says to connect an account first | No number is connected, so no PIN can be sent. Run `docker compose exec wa-mcp node dist/connect-account.js Personal` and open the link it prints |
 | The app gets `401` | With the access token: it is wrong, or `Bearer ` is missing before it. With sign-in: the app was disconnected; connect it again |
-| The app offers no sign-in, or sign-in answers `404` | `OWNER_PASSWORD` is not set. Set it, then start again |
+| No PIN arrives | The phone of the chosen number is offline, or the number is disconnected. Open WhatsApp on the phone, then press **Send PIN** again |
 | The app cannot register | Choose **Register automatically** where the app asks |
 | The app gets `403` | The app uses another address than `PUBLIC_URL`, or a proxy changes the `Host` header |
 | Claude Desktop, claude.ai or ChatGPT cannot reach `localhost` | They reach servers from the internet. Use a cloud server, or a tunnel from [local.md](local.md) |
 | A tool is missing | The app was not allowed to use it. Connect it again and choose more |
-| A page says too many wrong passwords | Wait until the time on the page, or restart the server to end the wait |
+| A page says too many wrong PINs | The link no longer works. Ask the app for a new link, or connect the app again |
 | Numbers disconnect, or exit code 137 | Out of memory. Raise `MEMORY` and the machine's memory ([maintain.md](maintain.md)) |
 | `Another server uses this data volume` | Another copy of the server uses the same data. Stop it. After a crash, the lock ends by itself within 20 seconds |
 | A number shows `signed_out` | It was removed on the phone, or the phone was offline about 14 days. Connect it again and scan a new code |

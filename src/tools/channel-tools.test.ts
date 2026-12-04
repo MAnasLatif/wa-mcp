@@ -2,21 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chat } from "../testing/fake-whatsapp.js";
 import { type Harness, startHarness } from "../testing/tool-harness.js";
 
-const PASSWORD = "the owner's own password";
-
-async function approve(url: string, port: number): Promise<void> {
-  await fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ password: PASSWORD, decision: "approve" }),
-  });
-}
-
 describe("channel tools", () => {
   let harness: Harness;
 
   beforeEach(async () => {
-    harness = await startHarness({ OWNER_PASSWORD: PASSWORD });
+    harness = await startHarness();
   });
 
   afterEach(async () => {
@@ -164,7 +154,7 @@ describe("channel tools", () => {
     expect(asked.data).toMatchObject({ status: "waiting_for_owner" });
     expect(port.changes).toEqual([]);
 
-    await approve(String(asked.data["approval_url"]), harness.server.port);
+    await harness.approve(String(asked.data["approval_url"]));
     expect(port.changes).toEqual([change]);
   });
 
@@ -190,7 +180,7 @@ describe("channel tools", () => {
 
     const asked = await harness.call(tool, { account_id: id, text: "Eid Mubarak", ...args });
     expect(port.sent).toEqual([]);
-    await approve(String(asked.data["approval_url"]), harness.server.port);
+    await harness.approve(String(asked.data["approval_url"]));
 
     expect(port.sent).toEqual([{ chatId: target, text: "Eid Mubarak" }]);
     expect(
@@ -205,7 +195,7 @@ describe("channel tools", () => {
     port.nextSend = "unknown";
 
     const asked = await harness.call("wa_post_status", { account_id: id, text: "Hello" });
-    await approve(String(asked.data["approval_url"]), harness.server.port);
+    await harness.approve(String(asked.data["approval_url"]));
 
     expect(
       (await harness.call("wa_get_approval", { approval_id: asked.data["approval_id"] })).data,

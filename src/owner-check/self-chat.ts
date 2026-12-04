@@ -1,5 +1,5 @@
 import type { AccountManager } from "../accounts/account-manager.js";
-import { SECURITY_PREFIX, SecurityMessages } from "../accounts/security-messages.js";
+import { SECURITY_PREFIX } from "../accounts/security-messages.js";
 import type { Logger } from "../logging/logger.js";
 
 /** A connected account to which the server can write in its own chat ("Message yourself"). */
@@ -21,8 +21,8 @@ export function maskNumber(ownId: string): string {
 
 /**
  * Writes the server's security messages, such as a PIN or an alert, to an account's own chat.
- * Each one is hidden from clients and webhooks before it is sent, by a marker, and after, by
- * its ID, so that no client can read it at any moment.
+ * Each one starts with the security prefix, which hides the account's own messages from clients
+ * and webhooks from the moment WhatsApp reports them, and is also hidden by its ID once known.
  */
 export class SelfChatMessenger {
   readonly #accounts: AccountManager;
@@ -53,19 +53,20 @@ export class SelfChatMessenger {
   }
 
   /**
-   * Sends the text after the security prefix and returns the message ID.
+   * Sends a message with a heading line, such as "🔐 wa-mcp PIN", and returns its ID.
    *
    * @throws when the account is not connected or WhatsApp refuses the message
    */
-  async send(accountId: string, text: string): Promise<string> {
+  async send(accountId: string, heading: string, text: string): Promise<string> {
     const port = this.#accounts.ownerPort(accountId);
     const ownId = port.ownId();
     if (ownId === null) {
       throw new Error("The account's own chat is not known.");
     }
-    const marker = SecurityMessages.newMarker();
-    this.#accounts.security.hideMarker(accountId, marker);
-    const sent = await port.send({ chatId: ownId, text: `${SECURITY_PREFIX} ${marker}\n${text}` });
+    const sent = await port.send({
+      chatId: ownId,
+      text: `${SECURITY_PREFIX} ${heading}\n\n${text}`,
+    });
     this.#accounts.security.hideMessage(accountId, sent.id);
     return sent.id;
   }

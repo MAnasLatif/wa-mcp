@@ -22,15 +22,15 @@ const WEBHOOK = {
 
 function setup(accounts: SelfChat[]) {
   let logs = "";
-  const sent: Array<{ accountId: string; text: string }> = [];
+  const sent: Array<{ accountId: string; heading: string; text: string }> = [];
   let fail = false;
   const messenger = {
     reachable: () => accounts,
-    send: async (accountId: string, text: string) => {
+    send: async (accountId: string, heading: string, text: string) => {
       if (fail) {
         throw new Error("refused");
       }
-      sent.push({ accountId, text });
+      sent.push({ accountId, heading, text });
       return "id";
     },
   } as unknown as SelfChatMessenger;
@@ -76,6 +76,7 @@ describe("owner alerts", () => {
       pinAccountId: undefined,
     });
     expect(both.sent.map((item) => item.accountId)).toEqual(["acc_1", "acc_2"]);
+    expect(both.sent[0]?.heading).toBe("alert");
     expect(both.sent[0]?.text).toBe(
       `Webhook added on *Work*: "Orders" → host api.example.com, chats: 1 chosen. At 09:45 UTC.\nTo pause it at once: ${/https:\/\/wa\.example\/disable\/[\w-]{43}/.exec(both.sent[0]?.text ?? "")?.[0]}`,
     );

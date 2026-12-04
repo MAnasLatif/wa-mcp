@@ -27,7 +27,7 @@ interface Entry {
 }
 
 /**
- * One-time links that turn something off at once. They need no PIN and no password: turning a
+ * One-time links that turn something off at once. They need no PIN: turning a
  * webhook or an app off is always safe, and the owner may be in a hurry.
  */
 export class DisableLinks {
@@ -138,7 +138,7 @@ export class OwnerAlerts {
       return;
     }
     try {
-      await this.#messenger.send(to, text);
+      await this.#messenger.send(to, "alert", text);
       this.#logger.info("owner_alert.sent", { accountId: to });
     } catch {
       this.#logger.warn("owner_alert.failed", { accountId: to });

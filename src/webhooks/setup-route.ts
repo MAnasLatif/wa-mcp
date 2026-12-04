@@ -1,9 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AccountManager } from "../accounts/account-manager.js";
-import type { OwnerPassword } from "../approvals/approval-store.js";
 import type { Logger } from "../logging/logger.js";
-import type { OwnerCheck, PinAction } from "../owner-check/owner-check.js";
-import { confirmFields, typedCredential, wantsPin } from "../owner-check/owner-check-page.js";
+import type { OwnerCheck } from "../owner-check/owner-check.js";
+import {
+  gatePage,
+  sessionCookie,
+  sessionOf,
+  typedPin,
+  wantsPin,
+} from "../owner-check/owner-check-page.js";
 import { readSmallBody } from "../server/form.js";
 import { PAGE_HEADERS } from "../server/html-page.js";
 import { EndpointError, parseEndpoint, resolveEndpoint } from "./endpoint.js";
@@ -17,7 +22,6 @@ import {
   notFoundPage,
   savedPage,
   setupForm,
-  unavailablePage,
 } from "./setup-page.js";
 import { MAX_CHATS, type Webhook, type WebhookHeader, type WebhookStore } from "./webhook-store.js";
 
@@ -42,10 +46,8 @@ export type SetupHandler = (
 export interface SetupHandlerOptions {
   readonly links: SetupLinks;
   readonly store: WebhookStore;
-  /** Without the owner password, nobody can add a webhook. */
-  readonly password: OwnerPassword | undefined;
   readonly accounts: AccountManager;
-  /** Confirms the owner with a PIN in WhatsApp, or the password without a reachable account. */
+  /** Opens the page only for the browser that typed the PIN from the owner's WhatsApp. */
   readonly check: OwnerCheck;
   /** Tells the owner in WhatsApp about each change. */
   readonly onChange?: (change: WebhookChange) => void;
@@ -61,31 +63,6 @@ export interface WebhookChange {
   readonly accountName: string;
   /** The account that got the PIN, if the owner confirmed with one. */
   readonly pinAccountId: string | undefined;
-}
-
-/** The host of an address as typed, for the PIN message, also when it is not valid yet. */
-function hostOf(value: string): string {
-  try {
-    return new URL(value.trim()).host || value.trim().slice(0, 80);
-  } catch {
-    return value.trim().slice(0, 80);
-  }
-}
-
-/** What a PIN on this page confirms, from the form as the owner filled it in. */
-function pinAction(
-  webhook: Webhook | undefined,
-  values: FormValues,
-  accountName: string,
-): PinAction {
-  const typed = values.otherChats.split(/\r?\n/).filter((line) => line.trim() !== "").length;
-  const chats = values.allChats ? "all" : `${values.selected.size + typed} chosen`;
-  return {
-    what:
-      webhook === undefined ? "add a webhook" : `change or delete the webhook "${webhook.name}"`,
-    account: accountName,
-    details: `host ${hostOf(values.url)}, chats: ${chats}`,
-  };
 }
 
 /** What the owner typed, checked and ready to store. */
@@ -104,8 +81,13 @@ class FormProblem extends Error {
   override readonly name = "FormProblem";
 }
 
-function send(response: ServerResponse, status: number, html: string): void {
-  response.writeHead(status, PAGE_HEADERS);
+function send(
+  response: ServerResponse,
+  status: number,
+  html: string,
+  headers: Readonly<Record<string, string>> = {},
+): void {
+  response.writeHead(status, { ...PAGE_HEADERS, ...headers });
   response.end(html);
 }
 
@@ -250,17 +232,17 @@ async function validUrl(value: string, allowLocal: boolean): Promise<string> {
 }
 
 /**
- * Serves the page on which the owner adds, changes or deletes a webhook. Only the owner
- * password saves anything, so a client that has the link cannot point the account's messages
- * at an endpoint of its choice.
+ * Serves the page on which the owner adds, changes or deletes a webhook. The link alone shows
+ * only the PIN step: the form, with the account's chats, opens for the browser that typed the PIN
+ * from the owner's WhatsApp. So a client that has the link can neither read the chats nor point
+ * the account's messages at an endpoint of its choice.
  */
 export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
-  const { links, store, password, accounts, check, allowLocal, logger } = options;
+  const { links, store, accounts, check, allowLocal, logger } = options;
   const onChange = options.onChange ?? (() => undefined);
   const keyOf = (token: string) => `webhook:${token}`;
 
   const render = async (
-    token: string,
     target: SetupTarget,
     webhook: Webhook | undefined,
     values: FormValues,
@@ -268,7 +250,6 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
   ): Promise<string> => {
     const account = accounts.list().find(({ id }) => id === target.accountId);
     return setupForm({
-      confirm: confirmFields(check.mode(keyOf(token))),
       isNew: webhook === undefined,
       accountName: account?.name ?? target.accountId,
       expiresAt: target.expiresAt.toISOString(),
@@ -336,10 +317,6 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
   };
 
   return async (token, request, response) => {
-    if (password === undefined) {
-      send(response, 503, unavailablePage());
-      return;
-    }
     const target = links.resolve(token);
     const account = target && accounts.list().find(({ id }) => id === target.accountId);
     const webhook = target?.webhookId === undefined ? undefined : store.get(target.webhookId);
@@ -354,10 +331,33 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
       return;
     }
     const key = keyOf(token);
-    const show = async (status: number, values: FormValues, message?: string) =>
-      send(response, status, await render(token, target, webhook, values, message));
+    const show = async (
+      status: number,
+      values: FormValues,
+      message?: string,
+      headers?: Readonly<Record<string, string>>,
+    ) => send(response, status, await render(target, webhook, values, message), headers);
+    const gate = (status: number, message?: string) =>
+      send(
+        response,
+        status,
+        gatePage({
+          title: webhook === undefined ? "Add a webhook" : "Change a webhook",
+          intro:
+            webhook === undefined
+              ? `This page adds a webhook to your account ${account.name}.`
+              : `This page changes or deletes a webhook of your account ${account.name}.`,
+          mode: check.mode(key),
+          ...(message === undefined ? {} : { message }),
+        }),
+      );
+    const verified = check.verified(key, sessionOf(request, key));
     if (request.method === "GET" || request.method === "HEAD") {
-      await show(200, valuesOf(webhook));
+      if (verified === undefined) {
+        gate(200);
+      } else {
+        await show(200, valuesOf(webhook));
+      }
       return;
     }
     if (request.method !== "POST") {
@@ -368,17 +368,56 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
     const body = await readSmallBody(request, MAX_FORM_BYTES);
     if (body === undefined) {
       response.setHeader("connection", "close");
-      await show(413, valuesOf(webhook), "The form was too large.");
+      if (verified === undefined) {
+        gate(413, "The form was too large.");
+      } else {
+        await show(413, valuesOf(webhook), "The form was too large.");
+      }
       return;
     }
     const form = new URLSearchParams(body);
+    if (verified === undefined) {
+      if (wantsPin(form)) {
+        const sent = await check.sendPin(key, form.get("pin_account") ?? "", {
+          what:
+            webhook === undefined
+              ? "the page that adds a webhook"
+              : `the page of the webhook "${webhook.name}"`,
+          account: account.name,
+        });
+        gate(sent.kind === "sent" ? 200 : 400, sent.kind === "sent" ? undefined : sent.message);
+        return;
+      }
+      const pin = typedPin(form);
+      if (pin === undefined) {
+        gate(403, "Confirm with a PIN from your WhatsApp first.");
+        return;
+      }
+      const result = check.confirm(key, pin);
+      if (result.kind === "problem") {
+        gate(400, result.message);
+        return;
+      }
+      if (result.kind === "wrong") {
+        const left = links.countWrongPin(token);
+        if (left === 0) {
+          check.end(key);
+          send(response, 403, lockedPage());
+          return;
+        }
+        gate(403, `Wrong PIN. ${left} attempts are left before this link stops working.`);
+        return;
+      }
+      await show(200, valuesOf(webhook), undefined, {
+        "set-cookie": sessionCookie(key, result.session, `/webhooks/${token}`),
+      });
+      return;
+    }
     const values = valuesFromForm(form);
     const isDelete = form.get("action") === "delete" && webhook !== undefined;
-    const action = pinAction(webhook, values, account.name);
     let prepared: Prepared | undefined;
     if (!isDelete) {
       try {
-        // Checked before a PIN is sent or used, so that the owner fixes the form first.
         prepared = await prepare(target, webhook, values, form);
       } catch (error) {
         if (!(error instanceof FormProblem)) {
@@ -388,50 +427,6 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
         return;
       }
     }
-    if (wantsPin(form)) {
-      const sent = await check.sendPin(key, form.get("pin_account") ?? "", action);
-      await show(
-        sent.kind === "sent" ? 200 : 400,
-        values,
-        sent.kind === "sent"
-          ? `A PIN is on its way to your own chat in ${sent.to.name}. Type it below.`
-          : sent.message,
-      );
-      return;
-    }
-    // Deleting only takes access away, so a PIN of this link for a change also deletes.
-    const result = check.confirm(
-      key,
-      typedCredential(form),
-      isDelete ? undefined : action,
-      password,
-    );
-    if (result.kind === "locked") {
-      await show(
-        429,
-        values,
-        `Too many wrong passwords. Passwords are accepted again at ${result.until.toISOString()}. Restarting the server ends the wait.`,
-      );
-      return;
-    }
-    if (result.kind === "problem") {
-      await show(400, values, result.message);
-      return;
-    }
-    if (result.kind === "wrong") {
-      const left = links.countWrongPassword(token);
-      if (left === 0) {
-        check.end(key);
-        send(response, 403, lockedPage());
-        return;
-      }
-      await show(
-        403,
-        values,
-        `Wrong ${result.credential}. ${left} attempts are left before this link stops working.`,
-      );
-      return;
-    }
     links.revoke(token);
     check.end(key);
     const change = (kind: WebhookChange["kind"], changed: Webhook) =>
@@ -439,7 +434,7 @@ export function createSetupHandler(options: SetupHandlerOptions): SetupHandler {
         kind,
         webhook: changed,
         accountName: account.name,
-        pinAccountId: result.pinAccountId,
+        pinAccountId: verified.pinAccountId,
       });
     if (isDelete) {
       if (store.delete(webhook.id)) {

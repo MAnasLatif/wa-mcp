@@ -28,18 +28,15 @@ describe("security messages", () => {
     expect(messageKey("odd")).toBe("odd");
   });
 
-  it("hides by ID, by marker and by the prefix, and forgets after the time", () => {
+  it("hides by ID and by the prefix, and forgets an ID after the time", () => {
     let now = 1_000;
     const security = new SecurityMessages(() => now);
-    const marker = SecurityMessages.newMarker();
-    expect(marker).toMatch(/^#[0-9a-f]{12}$/);
-    security.hideMarker(ACCOUNT, marker);
     security.hideMessage(ACCOUNT, "true_999@c.us_K1");
 
     expect(security.isHiddenId(ACCOUNT, "true_146@lid_K1")).toBe(true);
-    expect(security.isHidden(ACCOUNT, own(2, `PIN ${marker}`))).toBe(true);
-    expect(security.isHidden(ACCOUNT, own(3, `${SECURITY_PREFIX}: alert`))).toBe(true);
-    expect(security.isHidden("acc_other", own(4, `PIN ${marker}`))).toBe(false);
+    expect(security.isHidden(ACCOUNT, own(1, "code"))).toBe(true);
+    expect(security.isHidden(ACCOUNT, own(3, `${SECURITY_PREFIX} alert`))).toBe(true);
+    expect(security.isHidden("acc_other", own(1, "code"))).toBe(false);
     // Someone else's message with the prefix is not the server's.
     expect(security.isHidden(ACCOUNT, message("1@c.us", 5, `${SECURITY_PREFIX}: fake`))).toBe(
       false,
@@ -47,9 +44,9 @@ describe("security messages", () => {
 
     now += HIDE_FOR_MS;
     expect(security.isHiddenId(ACCOUNT, "true_999@c.us_K1")).toBe(false);
-    expect(security.isHidden(ACCOUNT, own(2, `PIN ${marker}`))).toBe(false);
+    expect(security.isHidden(ACCOUNT, own(1, "code"))).toBe(false);
     // The prefix keeps the account's own security messages hidden after a restart.
-    expect(security.isHidden(ACCOUNT, own(3, `${SECURITY_PREFIX}: alert`))).toBe(true);
+    expect(security.isHidden(ACCOUNT, own(3, `${SECURITY_PREFIX} alert`))).toBe(true);
 
     security.hideMessage(ACCOUNT, "true_999@c.us_K9");
     security.forgetAccount(ACCOUNT);
@@ -68,10 +65,8 @@ describe("security messages", () => {
 
 describe("shielded port", () => {
   it("leaves security messages out of every list of messages", async () => {
-    const { inner, security, port } = setup();
-    const marker = SecurityMessages.newMarker();
-    security.hideMarker(ACCOUNT, marker);
-    const pin = own(1, `${SECURITY_PREFIX}: PIN 482913 ${marker}`);
+    const { inner, port } = setup();
+    const pin = own(1, `${SECURITY_PREFIX} PIN\n\n*482 913*`);
     const note = own(2, "My own note");
     inner.messages.set(SELF, [pin, note]);
     inner.pinned.set(SELF, [pin, note]);
@@ -82,12 +77,9 @@ describe("shielded port", () => {
     expect(await port.getPinnedMessages(SELF)).toEqual([note]);
   });
 
-  it("hides a message by its marker, also before its ID is known", async () => {
-    const { inner, security, port } = setup();
-    const marker = SecurityMessages.newMarker();
-    security.hideMarker(ACCOUNT, marker);
-    // Without the prefix, only the marker gives it away.
-    inner.messages.set(SELF, [own(1, `code ${marker}`)]);
+  it("hides the account's own message by its prefix, also before its ID is known", async () => {
+    const { inner, port } = setup();
+    inner.messages.set(SELF, [own(1, `${SECURITY_PREFIX} PIN\n\n*123 456*`)]);
 
     expect(await port.readMessages(SELF, 20)).toEqual([]);
   });

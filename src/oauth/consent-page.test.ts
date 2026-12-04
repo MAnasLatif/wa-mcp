@@ -6,7 +6,6 @@ const account = (id: string, name: string): AccountSummary => ({ id, name, statu
 
 const view = (accounts: readonly AccountSummary[], changes: Partial<ConsentView> = {}) =>
   consentPage({
-    confirm: "<p>confirm</p>",
     requestId: "request",
     clientName: "ChatGPT",
     redirectHost: "chatgpt.com",

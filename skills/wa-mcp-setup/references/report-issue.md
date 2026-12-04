@@ -47,7 +47,7 @@ The issue is public. Before you show the draft, remove or replace:
 
 | Remove | Replace with |
 |---|---|
-| Secrets: the access token, the owner password, tunnel tokens, webhook secrets and headers, anything from `.env` | Nothing. Never include them |
+| Secrets: the access token, PINs, tunnel tokens, webhook secrets and headers, anything from `.env` | Nothing. Never include them |
 | Phone numbers and WhatsApp IDs, such as `923001234567@c.us` | `+00 000 0000000`, `<number>@c.us` |
 | Names of contacts and groups, message text, file names | "a contact", "a group", "a message" |
 | QR codes, pairing codes, links to sign-in, approval, media or webhook pages | Nothing |

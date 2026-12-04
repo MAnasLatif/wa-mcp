@@ -1,6 +1,6 @@
 ---
 name: wa-mcp-setup
-description: Sets up the WhatsApp MCP Server (wa-mcp, github.com/MAnasLatif/wa-mcp) for a user from start to finish. Asks plain questions, deploys it with Docker on a cloud server (Amazon, Google Cloud, DigitalOcean, Hetzner or any Linux server) or on the user's own computer, sets its secrets safely, connects WhatsApp and the user's AI apps (Claude Code, Codex, Claude Desktop, claude.ai, ChatGPT and others), and tests it. Use when the user wants to install, deploy, host, set up, update, back up, move, fix or remove wa-mcp or this WhatsApp MCP server, wants to connect another AI app to it, or asks how it works, such as the owner password, approvals, webhooks, catching replies, accounts, privacy or the risk of a ban. Written for people who are not technical.
+description: Sets up the WhatsApp MCP Server (wa-mcp, github.com/MAnasLatif/wa-mcp) for a user from start to finish. Asks plain questions, deploys it with Docker on a cloud server (Amazon, Google Cloud, DigitalOcean, Hetzner or any Linux server) or on the user's own computer, sets its access token safely, connects WhatsApp and the user's AI apps (Claude Code, Codex, Claude Desktop, claude.ai, ChatGPT and others), and tests it. Use when the user wants to install, deploy, host, set up, update, back up, move, fix or remove wa-mcp or this WhatsApp MCP server, wants to connect another AI app to it, or asks how it works, such as the PIN, approvals, webhooks, catching replies, accounts, privacy or the risk of a ban. Written for people who are not technical.
 license: MIT
 metadata:
   author: MAnasLatif
@@ -28,7 +28,7 @@ Most users are not technical. **The user must never be confused about what is ha
 1. **One supported way.** The server runs only as the published Docker image `ghcr.io/manaslatif/wa-mcp` with the files of the latest release, on a machine that stays on, with a disk that keeps its data. Never build it from source for a user. Never use serverless or sleeping hosts (Vercel, Render free plans, Cloud Run, Lambda), Kubernetes, or outside storage for sessions: they lose the WhatsApp accounts.
 2. **Ask before money.** Before you create anything that costs money, tell the user what it is, its estimated monthly price, and get a clear yes.
 3. **Secrets stay secret.** Never print, read or show `.env` (no `cat .env`, no `docker compose config`). Check a setting only with the `env_is_set` check below. Never commit `.env`, paste a secret into a web form, an issue or a log, or send it to any service except the user's own clients.
-4. **The owner password belongs to the user.** Follow [The two secrets](#the-two-secrets). After setup, never ask for it again and never type it into an approval page yourself.
+4. **The PIN belongs to the user.** Owner pages open only with a PIN from the user's own WhatsApp chat. Never ask the user for a PIN, never read it from their chat, and never open or fill an owner page yourself.
 5. **Keep the server closed.** Never open port 3000 to the internet. Only ports 80 and 443 are open on a cloud server, plus 22 for SSH. Keep `chromium-seccomp.json` next to `compose.yaml`.
 6. **One server for one set of accounts.** Never run two servers with the same accounts or the same backup: WhatsApp then disconnects one of them.
 7. **Warn before the first number.** Before the user links a number, tell them: the server uses an unofficial WhatsApp Web library, WhatsApp may block a number that uses it, so use a number they can afford to lose. Wait for them to say they understand.
@@ -52,7 +52,7 @@ Read only the file that you need, when you need it. If this skill was given to y
 
 ## Step 1: Ask what the user needs
 
-Greet the user and say in two sentences what will happen: you will ask a few questions, then set everything up, and they will scan a QR code with their phone at the end. It takes about 20 to 40 minutes.
+Greet the user and say in two sentences what will happen: you will ask a few questions, then set everything up, and they will scan a QR code with their phone. It takes about 20 to 40 minutes.
 
 Then ask these questions, one at a time. Skip any that the user already answered.
 
@@ -61,57 +61,34 @@ Then ask these questions, one at a time. Skip any that the user already answered
    - **This computer**: free, but works only while the computer is on and awake. Apps on this computer, such as Claude Code, Codex, Cursor or VS Code, can use it. Claude Desktop, claude.ai and ChatGPT reach servers from the internet, so they need a domain on Cloudflare and a tunnel as well.
 2. **Which AI apps will you use with WhatsApp?** For example Claude Desktop, claude.ai, Claude Code, Codex or ChatGPT.
 3. **How many WhatsApp numbers will you connect?** Each needs about 700 MB of memory.
-4. **Can you open a terminal and paste one command, if I show you how?** Yes, no, or not sure. This decides how the owner password is set, below.
-5. For a cloud server only: **Which provider do you have, or prefer?** And **do you own a domain name**, such as `example.com`? A subdomain such as `wa.example.com` will point at the server.
+4. For a cloud server only: **Which provider do you have, or prefer?** And **do you own a domain name**, such as `example.com`? A subdomain such as `wa.example.com` will point at the server.
 
 Then repeat the plan in a short list, with the cost if any, and ask: "Shall I start?"
 
-## The two secrets
+## The access token and the PIN
 
-The server needs two secrets. Explain both in plain words before you create them.
+Explain both in plain words before you create the token.
 
 **Access token.** A long random key that some AI apps use instead of signing in. Anyone who has it can read and send the user's messages. You create it yourself, with the commands in [Making secrets](#making-secrets), and write it into `.env` without showing it. You give it only to an app that needs it.
 
-**Owner password.** Explain it like this:
+**PIN.** Explain it like this:
 
-> The owner password is your own key to the server. You type it only on pages of your own server, never in a chat with an AI. The server asks for it when:
+> Some pages of your server are only for you. They open when:
 > - you allow a new AI app to use your WhatsApp,
 > - an AI wants to delete something, write to a new number, write to several chats at once, or post a status,
 > - you add or change a webhook.
 >
-> Because only you know it, no AI can do those things without you. Without it, those actions are refused and AI apps cannot sign in.
->
-> Once a WhatsApp number is connected, these pages usually ask for a PIN instead: you pick your number, press **Send PIN**, and type the 6 digits that arrive in your own chat ("Message yourself"). No AI can read that chat. The password is the fallback when no number is connected.
+> Such a page first shows only your WhatsApp numbers and a **Send PIN** button. Press it, and a 6-digit PIN arrives in bold in your own chat ("Message yourself"). Type it, and the page shows what it is about. No AI can read that chat, so no AI can do those things without you.
 
-It needs 4 to 200 characters; 12 or more is far safer. Then ask how the user wants to set it, in this order:
-
-1. **First offer: the user sets it in their own terminal, and you never see it.** Recommend it. Give one command and tell the user where to paste it: in their own terminal for this computer, or in the provider's browser console or SSH window for a cloud server. Never run it yourself. The command makes a password, writes it into `.env`, and shows it only on their screen:
-
-   ```bash
-   cd ~/wa-mcp && p="$(openssl rand -base64 18)" && grep -v '^OWNER_PASSWORD=' .env > .env.new && printf 'OWNER_PASSWORD=%s\n' "$p" >> .env.new && cat .env.new > .env && rm .env.new && echo "Your owner password: $p"
-   ```
-
-   On Windows, or wherever `openssl` is missing, give this one instead, for PowerShell or any terminal where Docker works. It must also start in the folder of the server:
-
-   ```bash
-   docker run --rm -it -v "${PWD}:/w" -w /w alpine sh -c 'p="$(head -c 18 /dev/urandom | base64)" && grep -v "^OWNER_PASSWORD=" .env > .env.new; printf "OWNER_PASSWORD=%s\n" "$p" >> .env.new && cat .env.new > .env && rm .env.new && echo "Your owner password: $p"'
-   ```
-
-   Ask them to save the password in a password manager, or write it down safely, and then say "done". Check it with `env_is_set OWNER_PASSWORD`.
-
-2. **Only if the user cannot or does not want to use a terminal, and agrees:** set it from the chat. Tell them first that the password will then stay in this chat's history, and that they can change it later in a terminal with the command above. Let them choose: they type a password of their own in the chat, or you create one with [Making secrets](#making-secrets) and show it to them once. Write it with `set_env OWNER_PASSWORD`, and ask them to save it in a password manager.
-
-3. If they want neither, the server still runs, without approvals and without sign-in for apps. Then only the access token connects apps. Tell them what they lose, and that they can add the password later.
-
-Never put the owner password into an AI app's settings, a file other than `.env`, or a message to anyone.
+The PIN needs a connected number, so link the first number before you connect an AI app ([Step 3](#step-3-link-the-first-whatsapp-number)).
 
 ## Making secrets
 
-Create each secret with a secure random generator, never by inventing one. Use the first that works on the machine:
+Create the access token with a secure random generator, never by inventing one. Use the first that works on the machine:
 
-- **macOS and Linux:** `openssl rand -hex 32` for the access token, `openssl rand -base64 18` for a password.
-- **Python 3:** `python3 -c "import secrets; print(secrets.token_hex(32))"` for the access token, `python3 -c "import secrets; print(secrets.token_urlsafe(18))"` for a password.
-- **Any machine with Docker, also Windows:** `docker run --rm alpine sh -c "od -An -tx1 -N32 /dev/urandom | tr -d ' \n'"` for the access token, `docker run --rm alpine sh -c "head -c 18 /dev/urandom | base64"` for a password.
+- **macOS and Linux:** `openssl rand -hex 32`.
+- **Python 3:** `python3 -c "import secrets; print(secrets.token_hex(32))"`.
+- **Any machine with Docker, also Windows:** `docker run --rm alpine sh -c "od -An -tx1 -N32 /dev/urandom | tr -d ' \n'"`.
 
 Generate the access token straight into `.env`, without printing it, for example: `set_env MCP_ACCESS_TOKEN "$(openssl rand -hex 32)"`. Read it back only when an app needs it, in [references/clients.md](references/clients.md).
 
@@ -133,7 +110,6 @@ On Windows, run them in WSL or Git Bash; in PowerShell, write the same lines wit
 | `NODE_ENV` | `production` | `development` |
 | `PUBLIC_URL` | `https://` and the domain, with no path, such as `https://wa.example.com` | `http://localhost:3000`, or the tunnel's `https://` address |
 | `MCP_ACCESS_TOKEN` | A new random token | A new random token |
-| `OWNER_PASSWORD` | See [The two secrets](#the-two-secrets) | See [The two secrets](#the-two-secrets) |
 | `MEMORY` | Empty for 1 or 2 numbers; `3g` for 4, about 700 MB more for each | Same |
 | `IMAGE` | Empty, for the latest release | Empty |
 | `PORT` | Empty, which means 3000 | Empty |
@@ -145,36 +121,40 @@ After writing, check each with `env_is_set`, and keep `.env` private with `chmod
 
 Follow [references/cloud.md](references/cloud.md) or [references/local.md](references/local.md) from top to bottom. Both end with a health check that answers `{"status":"ok"}`. Do not go on until it does; use [references/troubleshooting.md](references/troubleshooting.md) if it does not.
 
-## Step 3: Connect the first AI app
+## Step 3: Link the first WhatsApp number
 
-Follow [references/clients.md](references/clients.md) for the app the user uses most. Do the parts that you can do on this computer yourself, such as adding the server to Claude Code or Codex, and guide the user click by click through the rest. Then ask the user to try the first test prompt there.
+Give the warning of rule 7 first. Then run, in the folder of `compose.yaml` on the server:
 
-## Step 4: Link the first WhatsApp number
+```bash
+docker compose exec wa-mcp node dist/connect-account.js Personal
+```
 
-Give the warning of rule 7 first. Then tell the user to ask their AI app, in its own chat:
-
-> Add a WhatsApp account named Personal and connect it.
-
-The app gives a link to a sign-in page on their server. Tell the user:
+It prints a link to a sign-in page on their server. Use another name instead of `Personal` if the user wants one. Give the link to the user and tell them:
 
 1. Open the link on a computer or a second screen.
 2. On the phone, open WhatsApp, go to **Settings**, then **Linked devices**, then **Link a device**.
 3. Scan the QR code on the page. The page changes the code by itself, then says **Scan complete** and **Sign-in complete**.
 
-If the phone is their only screen, they ask the app for a pairing code instead, such as "Give me a pairing code for +92 300 1234567", and type it on the phone under **Link a device**, then **Link with phone number instead**.
+If the phone is their only screen, connect an AI app first with the access token, as in [references/clients.md](references/clients.md), and ask it for a pairing code, such as "Give me a pairing code for +92 300 1234567". They type it on the phone under **Link a device**, then **Link with phone number instead**.
+
+More numbers are added later through an AI app, such as "Add a WhatsApp account named Work and connect it."
 
 The phone must come online at least every 14 days, or WhatsApp signs the server out.
 
+## Step 4: Connect the first AI app
+
+Follow [references/clients.md](references/clients.md) for the app the user uses most. Do the parts that you can do on this computer yourself, such as adding the server to Claude Code or Codex, and guide the user click by click through the rest. When the app opens a page to allow it, the user presses **Send PIN**, types the PIN from their own chat, then chooses what the app may do. Then ask the user to try the first test prompt there.
+
 ## Step 5: Test it
 
-Give the user 2 or 3 test prompts from [references/clients.md](references/clients.md#test-prompts) to try in their app, and wait for them to say what they saw. Explain any approval page that opens: it is their own server asking for the owner password.
+Give the user 2 or 3 test prompts from [references/clients.md](references/clients.md#test-prompts) to try in their app, and wait for them to say what they saw. Explain any approval page that opens: it is their own server, and it asks for a PIN from their own chat.
 
 ## Step 6: Hand over
 
 Finish with a short summary that the user can keep:
 
 - The server address, such as `https://wa.example.com/mcp`, and where it runs.
-- Where the secrets are: the owner password with the user, the access token in `.env` on the server.
+- Where the access token is: in `.env` on the server. Owner pages need no secret, only a PIN from their own chat.
 - What to do next: connect more apps, link more numbers, or add a webhook.
 - That they can ask you anything about the server later, such as "how do I update it" or "what is a webhook".
 
