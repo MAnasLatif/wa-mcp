@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- The webhook page says "1 chosen chat" instead of "1 chosen chats" (#148)
+
 ## [0.6.0] - 2026-12-04
 
 **Update if you run 0.5:** delete the `OWNER_PASSWORD` line from `.env`, then run the update command. Owner pages now open only after a PIN from your own WhatsApp chat. If no account is connected, connect one with `docker compose exec wa-mcp node dist/connect-account.js Personal`.
