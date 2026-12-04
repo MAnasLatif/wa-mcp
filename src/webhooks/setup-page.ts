@@ -135,7 +135,7 @@ export function savedPage(webhook: Webhook, isNew: boolean): string {
     ? "All chats"
     : webhook.chats.length === 0
       ? "None yet. Ask your AI assistant to add contacts or groups."
-      : `${webhook.chats.length} chosen chats`;
+      : `${webhook.chats.length} chosen ${webhook.chats.length === 1 ? "chat" : "chats"}`;
   const headers = webhook.headerNames.length === 0 ? "None" : webhook.headerNames.join(", ");
   const title = isNew ? "Webhook added" : "Webhook changed";
   return page(
