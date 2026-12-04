@@ -1,0 +1,35 @@
+name: Upstream release
+
+# Checks once a day whether npm has a newer whatsapp-web.js than package.json pins, and opens one
+# issue for each new version (#152). It only reads public data and runs no code from the package.
+# This is a maintenance check for the repository, not a job of the product.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check whatsapp-web.js
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open an issue for a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/upstream-release.sh
