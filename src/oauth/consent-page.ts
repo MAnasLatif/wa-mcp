@@ -1,7 +1,10 @@
 import type { AccountSummary } from "../accounts/account-manager.js";
+import { CONFIRM_STYLE } from "../owner-check/owner-check-page.js";
 import { escapeHtml, page } from "../server/html-page.js";
 
 export interface ConsentView {
+  /** The confirm step: a PIN from WhatsApp, or the owner password. */
+  readonly confirm: string;
   readonly requestId: string;
   readonly clientName: string;
   /** Where the browser goes afterwards, so that the owner can recognize the client. */
@@ -15,7 +18,7 @@ const STYLE = `
 fieldset{border:0;padding:0;margin:20px 0 0}
 legend{font-weight:600;padding:0 0 4px}
 label.choice small{display:block;color:var(--muted);font-size:.85rem}
-`;
+${CONFIRM_STYLE}`;
 
 function choice(
   type: "checkbox" | "radio",
@@ -68,9 +71,7 @@ ${view.wantsWrite ? `<p class="hint">${name} asks to send.</p>` : ""}</fieldset>
 <details${view.wantsManage ? " open" : ""}><summary>More options</summary>
 ${choice("checkbox", "manage", "yes", "Also manage", { detail: "Add and remove WhatsApp accounts, webhooks and other connected apps. It then gets all accounts. Only for an app you fully trust." })}
 ${view.wantsManage ? `<p class="hint">${name} asks for it. Most apps need only reading or sending.</p>` : ""}</details>
-<label for="password">Owner password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required>
-<p class="hint">The password set for this server.</p>
+${view.confirm}
 <div class="actions">
 <button class="approve" type="submit" name="decision" value="approve">Allow</button>
 <button type="submit" name="decision" value="deny" formnovalidate>Don't allow</button>

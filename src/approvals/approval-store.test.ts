@@ -145,6 +145,7 @@ describe("ApprovalStore", () => {
       expect(await approvals.approve(token, "wrong")).toEqual({
         kind: "wrong_password",
         attemptsLeft: left,
+        credential: "password",
       });
     }
     expect(await approvals.approve(token, "wrong")).toEqual({

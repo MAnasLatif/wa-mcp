@@ -101,6 +101,8 @@ describe("approval tools", () => {
     const added = await call("wa_add_account", { name: "Personal" });
     const id = String(added.data["id"]);
     const port = new FakePort();
+    // Without an own chat, owner pages ask for the owner password, which these tests type.
+    port.self = null;
     port.chats = [chat("1@c.us", { name: "Ali" }), chat("2@c.us", { name: "Sara" })];
     port.messages.set("1@c.us", [message("1@c.us", 1, '<script>alert(1)</script> & "quotes"')]);
     port.numbers.set("923001234567", "923001234567@c.us");
@@ -168,6 +170,49 @@ describe("approval tools", () => {
     expect((await page(url, serverPort)).body).toContain("Approved and done.");
     await page(url, serverPort, { form: { password: PASSWORD, decision: "approve" } });
     expect(port.changes).toHaveLength(1);
+  });
+
+  it("approves with a PIN from the owner's own chat when an account can get one", async () => {
+    const { id, port, serverPort } = await boot();
+    port.self = "923009998877@c.us";
+    const asked = await call("wa_delete_message", {
+      account_id: id,
+      message_id: MESSAGE,
+      for_everyone: true,
+    });
+    const url = String(asked.data["approval_url"]);
+
+    const shown = await page(url, serverPort);
+    expect(shown.body).toContain("+92 •••• 8877");
+    expect(shown.body).not.toContain('name="password"');
+
+    const sent = await page(url, serverPort, {
+      form: { pin_account: id, owner_check: "send_pin" },
+    });
+    expect(sent.body).toContain("A PIN is on its way");
+    const text = port.sent[0]?.text ?? "";
+    expect(port.sent[0]?.chatId).toBe("923009998877@c.us");
+    expect(text).toContain('to approve "');
+    expect(text).toContain("on Personal");
+    const pin = /PIN \*(\d{6})\*/.exec(text)?.[1] ?? "";
+
+    const withPassword = await page(url, serverPort, {
+      form: { password: PASSWORD, decision: "approve" },
+    });
+    expect(withPassword.status).toBe(400);
+    const wrong = await page(url, serverPort, {
+      form: { pin: pin === "000000" ? "111111" : "000000", decision: "approve" },
+    });
+    expect(wrong.body).toContain("Wrong PIN. 4 attempts are left");
+    expect(port.changes).toEqual([]);
+
+    const right = await page(url, serverPort, { form: { pin, decision: "approve" } });
+    expect(right.body).toContain("Approved and done.");
+    // The PIN message is deleted for everyone once the PIN is used, before the action runs.
+    expect(port.changes).toEqual([
+      "delete:true_923009998877@c.us_SENT1:true",
+      `delete:${MESSAGE}:true`,
+    ]);
   });
 
   it("says how long to wait after too many wrong passwords, and does nothing meanwhile", async () => {

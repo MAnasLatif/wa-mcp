@@ -6,6 +6,7 @@ import type { ApprovalHandler } from "../approvals/approval-route.js";
 import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
 import { isOAuthPath, type OAuthHandler, RESOURCE_METADATA_PATH } from "../oauth/oauth-route.js";
+import type { DisableHandler } from "../owner-check/alerts.js";
 import type { SignInHandler } from "../sign-in/sign-in-route.js";
 import type { SetupHandler } from "../webhooks/setup-route.js";
 import { createAuthenticator } from "./access.js";
@@ -34,6 +35,8 @@ export interface HttpServerOptions {
   readonly signIn?: SignInHandler;
   /** Serves the pages that add and change webhooks at /webhooks/<token>. */
   readonly webhooks?: SetupHandler;
+  /** Serves the Disable links of the owner's alerts at /disable/<token>. */
+  readonly disable?: DisableHandler;
 }
 
 function sendJson(
@@ -66,6 +69,7 @@ const MEDIA_PREFIX = "/media/";
 const APPROVAL_PREFIX = "/approve/";
 const SIGN_IN_PREFIX = "/sign-in/";
 const WEBHOOK_PREFIX = "/webhooks/";
+const DISABLE_PREFIX = "/disable/";
 
 /** Names a route for the log. A path that is not known could contain anything, such as a token. */
 function routeOf(path: string): string {
@@ -86,6 +90,9 @@ function routeOf(path: string): string {
   }
   if (path.startsWith(WEBHOOK_PREFIX)) {
     return "/webhooks";
+  }
+  if (path.startsWith(DISABLE_PREFIX)) {
+    return "/disable";
   }
   return path.startsWith(APPROVAL_PREFIX) ? "/approve" : "unknown";
 }
@@ -196,6 +203,11 @@ export function createHttpServer(options: HttpServerOptions): Server {
       // Like approvals: the form takes the owner's password, so it must come from this page.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.webhooks(path.slice(WEBHOOK_PREFIX.length), request, response).catch(fail);
+      }
+    } else if (route === "/disable" && options.disable !== undefined) {
+      // The button posts a form, which must come from this page.
+      if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
+        options.disable(path.slice(DISABLE_PREFIX.length), request, response).catch(fail);
       }
     } else if (route === "/oauth" && options.oauth !== undefined) {
       // Clients call the other endpoints from their own servers and pages. Only the form with

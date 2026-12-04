@@ -84,6 +84,8 @@ export async function startHarness(variables: NodeJS.ProcessEnv = {}): Promise<H
       const added = await call("wa_add_account", { name });
       const id = String(added.data["id"]);
       const port = new FakePort();
+      // Without an own chat, owner pages ask for the owner password, which these tests type.
+      port.self = null;
       ports.set(id, port);
       await call("wa_connect_account", { account_id: id });
       events.at(-1)?.onReady();
