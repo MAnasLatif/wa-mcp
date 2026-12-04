@@ -190,7 +190,9 @@ describe("start", () => {
       for (const method of ["POST", "GET", "DELETE", "PUT", "OPTIONS"]) {
         const reply = await send(port, { method, headers: { authorization } });
         expect(reply.status).toBe(401);
-        expect(reply.headers["www-authenticate"]).toBe("Bearer");
+        expect(reply.headers["www-authenticate"]).toBe(
+          'Bearer resource_metadata="https://wa.example.com/.well-known/oauth-protected-resource/mcp"',
+        );
         expect(reply.body).not.toContain("jsonrpc");
       }
     },
@@ -226,40 +228,20 @@ describe("start", () => {
     },
   );
 
-  // An optional password that cannot be used must not take the accounts and clients down.
-  it.each([
-    ["xyz", "too_short"],
-    ["y".repeat(201), "too_long"],
-    [TOKEN, "same_as_access_token"],
-  ])("keeps running without OAuth when the owner password is %#", async (password, reason) => {
-    const { port } = await run({ OWNER_PASSWORD: password });
-    const metadata = await send(port, {
-      path: "/.well-known/oauth-authorization-server",
-      method: "GET",
-    });
-
-    expect(metadata.status).toBe(404);
-    expect(logs).toContain(`"event":"configuration.owner_password_not_used","reason":"${reason}"`);
-    if (password !== TOKEN) {
-      expect(logs).not.toContain(password);
-    }
-  });
-
-  it("works with an owner password of four characters, and suggests a longer one", async () => {
-    const { port } = await run({ OWNER_PASSWORD: "wxyz" });
+  it("connects apps with OAuth without any further setting", async () => {
+    const { port } = await run();
     const metadata = await send(port, {
       path: "/.well-known/oauth-authorization-server",
       method: "GET",
     });
 
     expect(metadata.status).toBe(200);
-    expect(logs).toContain('"event":"configuration.owner_password_short","recommended":12');
-    expect(logs).not.toContain("wxyz");
+    expect(metadata.body).toContain("/oauth/authorize");
   });
 
   // The README says that no forwarded header is read and no proxy is trusted.
   it("takes nothing from forwarded headers", async () => {
-    const { port } = await run({ NODE_ENV: "production", OWNER_PASSWORD: "an owner password" });
+    const { port } = await run({ NODE_ENV: "production" });
     const trusted = {
       "x-forwarded-for": "127.0.0.1",
       "x-forwarded-host": "wa.example.com",

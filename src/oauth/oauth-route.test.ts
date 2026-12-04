@@ -14,10 +14,10 @@ import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
 import { chat, FakePort, fakeSessionFactory } from "../testing/fake-whatsapp.js";
+import { cookieOf, lastPin, unlock } from "../testing/owner-page.js";
 import { isRedirectUri } from "./oauth-route.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
-const PASSWORD = "the owner's own password";
 const REDIRECT = "http://127.0.0.1:9/callback";
 const VERIFIER = randomBytes(32).toString("base64url");
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
@@ -34,7 +34,7 @@ describe("OAuth", () => {
   let clients: Client[];
   let events: SessionEvents[];
 
-  async function boot(variables: NodeJS.ProcessEnv = { OWNER_PASSWORD: PASSWORD }, port = 0) {
+  async function boot(variables: NodeJS.ProcessEnv = {}, port = 0) {
     server = await start(
       {
         NODE_ENV: "development",
@@ -101,8 +101,6 @@ describe("OAuth", () => {
     const owner = await mcp(TOKEN);
     const id = String((await call(owner, "wa_add_account", { name })).data["id"]);
     const port = new FakePort();
-    // Without an own chat, owner pages ask for the owner password, which these tests type.
-    port.self = null;
     port.chats = [chat("1@c.us", { name: `${name} chat` })];
     ports.set(id, port);
     await call(owner, "wa_connect_account", { account_id: id });
@@ -157,22 +155,30 @@ describe("OAuth", () => {
     return /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "none";
   }
 
-  async function decide(id: string, choices: [string, string][], headers = origin()) {
+  async function decide(
+    id: string,
+    choices: [string, string][],
+    headers: Record<string, string> = origin(),
+    cookie?: string,
+  ) {
     return fetch(at("/oauth/authorize"), {
       method: "POST",
       redirect: "manual",
-      headers,
+      headers: { ...headers, ...(cookie === undefined ? {} : { cookie }) },
       body: new URLSearchParams([["request", id], ["decision", "approve"], ...choices]),
     });
   }
 
-  const allow = (...choices: [string, string][]): [string, string][] => [
-    ["password", PASSWORD],
-    ...choices,
-  ];
+  /** Opens the consent page with a PIN in the Work account's own chat, as the owner does. */
+  const consent = (request: string, base = at("")) =>
+    unlock(`${base}/oauth/authorize`, server.port, ports.get(work) as FakePort, work, {
+      hidden: { request },
+    });
 
   async function codeFor(clientId: string, choices: [string, string][]): Promise<string> {
-    const response = await decide(await requestId(authorizeUrl(clientId)), allow(...choices));
+    const request = await requestId(authorizeUrl(clientId));
+    const { cookie } = await consent(request);
+    const response = await decide(request, choices, origin(), cookie);
     return new URL(response.headers.get("location") ?? "").searchParams.get("code") ?? "";
   }
 
@@ -217,9 +223,17 @@ describe("OAuth", () => {
       codeVerifier: () => String(saved["verifier"]),
     } as unknown as OAuthClientProvider;
     const { port } = server;
-    const variables = { OWNER_PASSWORD: PASSWORD, PUBLIC_URL: `http://localhost:${port}` };
-    await server.stop();
-    await boot(variables, port);
+    const variables = { PUBLIC_URL: `http://localhost:${port}` };
+    const reboot = async () => {
+      await server.stop();
+      const before = events.length;
+      await boot(variables, port);
+      // The accounts connect again, so that the owner can get a PIN.
+      for (const session of events.slice(before)) {
+        session.onReady();
+      }
+    };
+    await reboot();
     const url = new URL(`http://localhost:${port}/mcp`);
     const transport = new StreamableHTTPClientTransport(url, { authProvider: provider });
     await expect(
@@ -230,9 +244,16 @@ describe("OAuth", () => {
     expect(authorization?.searchParams.get("resource")).toBe(url.href);
     const html = await (await fetch(authorization ?? "")).text();
     const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "";
-    const answer = await decide(id, allow(["account", "all"], ["level", "read"]), {
-      origin: `http://localhost:${port}`,
-    });
+    const { cookie } = await consent(id, `http://localhost:${port}`);
+    const answer = await decide(
+      id,
+      [
+        ["account", "all"],
+        ["level", "read"],
+      ],
+      { origin: `http://localhost:${port}` },
+      cookie,
+    );
     const target = new URL(answer.headers.get("location") ?? "");
     await transport.finishAuth(target.searchParams);
 
@@ -244,8 +265,7 @@ describe("OAuth", () => {
     // A restart forgets access tokens, so the client has to refresh by itself.
     const before = saved["tokens"] as Record<string, string>;
     await client.close();
-    await server.stop();
-    await boot(variables, port);
+    await reboot();
     const again = new Client({ name: "sdk", version: "1" });
     await again.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }));
     clients.push(again);
@@ -276,20 +296,6 @@ describe("OAuth", () => {
     });
     expect((await fetch(at("/oauth/token"), { method: "OPTIONS" })).status).toBe(204);
     expect((await fetch(at("/oauth/unknown"))).status).toBe(404);
-  });
-
-  it("is off without an owner password, also for tokens from before", async () => {
-    const { access } = await connect(["account", "all"], ["level", "read"]);
-    await server.stop();
-    await boot({});
-
-    expect((await fetch(at("/.well-known/oauth-authorization-server"))).status).toBe(404);
-    const response = await fetch(at("/mcp"), {
-      method: "POST",
-      headers: { authorization: `Bearer ${access}` },
-    });
-    expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe("Bearer");
   });
 
   it.each([
@@ -361,29 +367,41 @@ describe("OAuth", () => {
     expect(target.searchParams.get("iss")).toBe("http://localhost");
   });
 
-  it("shows a page that names the client and shares nothing by itself", async () => {
+  it("names only the app before the PIN, and leaves every choice to the owner after it", async () => {
     const { data } = await register({ client_name: '<b onclick="x">Evil</b>' });
-    const response = await fetch(authorizeUrl(String(data["client_id"])));
-    const html = await response.text();
+    const clientId = String(data["client_id"]);
+    const response = await fetch(authorizeUrl(clientId));
+    const gate = await response.text();
 
-    expect(html).toContain("&lt;b onclick=&quot;x&quot;&gt;Evil&lt;/b&gt;");
-    expect(html).toContain("127.0.0.1:9");
+    expect(gate).toContain("&lt;b onclick=&quot;x&quot;&gt;Evil&lt;/b&gt;");
+    expect(gate).toContain("127.0.0.1:9");
+    expect(gate).toContain("Send PIN");
+    expect(gate).not.toContain('name="account"');
+    expect(gate).not.toContain('name="level"');
+    expect(gate).not.toContain('name="manage"');
+    expect(gate).not.toContain('name="password"');
+    const policy = response.headers.get("content-security-policy");
+    expect(policy).toContain("form-action 'self' http://127.0.0.1:9;");
+    expect(policy).toContain("frame-ancestors 'none'");
+    // Choices sent without the PIN choose nothing.
+    const early = await decide(await requestId(authorizeUrl(clientId)), [
+      ["account", "all"],
+      ["level", "read"],
+    ]);
+    expect(early.status).toBe(403);
+    expect(early.headers.get("location")).toBeNull();
+
+    const page = async (url: string) => (await consent(await requestId(url))).reply.body;
+    const html = await page(authorizeUrl(clientId));
     // With two accounts nothing is chosen, and reading or sending is left to the owner (#120).
     expect(html).not.toMatch(/ checked/);
     expect(html).toMatch(/value="read" required/);
     expect(html).not.toContain("default_account");
-    const policy = response.headers.get("content-security-policy");
-    expect(policy).toContain("form-action 'self' http://127.0.0.1:9;");
-    expect(policy).toContain("frame-ancestors 'none'");
-    const wide = await (
-      await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write" }))
-    ).text();
+    const wide = await page(authorizeUrl(clientId, { scope: "wa.write" }));
     expect(wide).not.toMatch(/ checked/);
     expect(wide).toContain("asks to send.");
     // Managing is never chosen for the owner, also when the client asks for it.
-    const managing = await (
-      await fetch(authorizeUrl(String(data["client_id"]), { scope: "wa.write wa.manage" }))
-    ).text();
+    const managing = await page(authorizeUrl(clientId, { scope: "wa.write wa.manage" }));
     expect(managing).not.toMatch(/ checked/);
     expect(managing).toContain("<details open>");
     expect(managing).toContain("asks for it.");
@@ -394,41 +412,47 @@ describe("OAuth", () => {
     const port = ports.get(accountId) as FakePort;
     port.self = "923009998877@c.us";
     const clientId = String((await register()).data["client_id"]);
-    const url = authorizeUrl(clientId);
-    const html = await (await fetch(url)).text();
+    const html = await (await fetch(authorizeUrl(clientId))).text();
     expect(html).toContain("+92 •••• 8877");
-    expect(html).not.toContain('name="password"');
     const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "";
-    const choices: [string, string][] = [
-      ["account", accountId],
-      ["level", "write"],
-    ];
+    const post = (fields: [string, string][], cookie?: string) =>
+      fetch(at("/oauth/authorize"), {
+        method: "POST",
+        redirect: "manual",
+        headers: { ...origin(), ...(cookie === undefined ? {} : { cookie }) },
+        body: new URLSearchParams([["request", id], ...fields]),
+      });
 
-    const asked = await fetch(at("/oauth/authorize"), {
-      method: "POST",
-      redirect: "manual",
-      headers: origin(),
-      body: new URLSearchParams([
-        ["request", id],
-        ["pin_account", accountId],
-        ["owner_check", "send_pin"],
-        ...choices,
-      ]),
-    });
-    expect(await asked.text()).toContain("A PIN is on its way");
-    const text = port.sent[0]?.text ?? "";
-    expect(text).toContain(
-      'to allow the app "Test client" (127.0.0.1:9) → read and send; Personal.',
-    );
-    const pin = /PIN \*(\d{6})\*/.exec(text)?.[1] ?? "";
-
-    const reading = await decide(id, [
-      ["pin", pin],
-      ["account", accountId],
-      ["level", "read"],
+    const asked = await post([
+      ["pin_account", accountId],
+      ["owner_check", "send_pin"],
     ]);
-    expect(await reading.text()).toContain("The form changed after the PIN was sent");
-    const allowed = await decide(id, [["pin", pin], ...choices]);
+    expect(await asked.text()).toContain("PIN sent to your own chat");
+    const text = port.sent[0]?.text ?? "";
+    expect(text).toContain('Opens the page that connects the app "Test client" (127.0.0.1:9).');
+    const pin = lastPin(port);
+
+    const wrong = await post([["pin", pin === "000000" ? "111111" : "000000"]]);
+    expect(await wrong.text()).toContain("Wrong PIN. 4 tries are left.");
+    const opened = await post([["pin", pin]]);
+    const consentHtml = await opened.text();
+    expect(consentHtml).toContain('name="level"');
+    expect(consentHtml).toContain("Personal");
+    const cookie = cookieOf({
+      status: opened.status,
+      body: "",
+      headers: { "set-cookie": opened.headers.get("set-cookie") ?? "" },
+    });
+
+    const allowed = await decide(
+      id,
+      [
+        ["account", accountId],
+        ["level", "write"],
+      ],
+      origin(),
+      cookie,
+    );
     expect(allowed.status).toBe(303);
     const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
     const { data } = await exchange(clientId, code);
@@ -452,7 +476,7 @@ describe("OAuth", () => {
     await expect(mcp(access)).rejects.toThrow();
   });
 
-  it("sends a denial back without a password, and forgets the request", async () => {
+  it("sends a denial back without a PIN, and forgets the request", async () => {
     const id = String((await register()).data["client_id"]);
     const request = await requestId(authorizeUrl(id));
     const response = await form(
@@ -462,18 +486,23 @@ describe("OAuth", () => {
     );
 
     expect(response.headers.get("location")).toContain("error=access_denied");
-    expect((await decide(request, allow(["account", "all"], ["level", "read"]))).status).toBe(404);
+    expect(
+      (
+        await decide(request, [
+          ["account", "all"],
+          ["level", "read"],
+        ])
+      ).status,
+    ).toBe(404);
   });
 
   it.each(["https://evil.example", "null"])(
     "refuses the form from the origin %s",
     async (value) => {
       const id = String((await register()).data["client_id"]);
-      const response = await decide(
-        await requestId(authorizeUrl(id)),
-        allow(["account", "all"], ["level", "read"]),
-        { origin: value },
-      );
+      const response = await decide(await requestId(authorizeUrl(id)), [["pin", "123456"]], {
+        origin: value,
+      });
       expect(response.status).toBe(403);
     },
   );
@@ -481,6 +510,7 @@ describe("OAuth", () => {
   it("refuses incomplete choices, and choices that reach further than they say", async () => {
     const id = String((await register()).data["client_id"]);
     const request = await requestId(authorizeUrl(id));
+    const { cookie } = await consent(request);
     for (const choices of [
       [["level", "read"]],
       [
@@ -493,43 +523,45 @@ describe("OAuth", () => {
         ["level", "admin"],
       ],
     ] as [string, string][][]) {
-      const response = await decide(request, allow(...choices));
+      const response = await decide(request, choices, origin(), cookie);
       expect(response.status).toBe(400);
       expect(await response.text()).toContain('role="alert"');
     }
   });
 
-  it("stops guessing the password, without locking the owner out of approvals", async () => {
+  it("stops a request after five wrong PINs", async () => {
     const id = String((await register()).data["client_id"]);
-    const guess = (request: string) =>
-      decide(request, [
-        ["password", "wrong password"],
-        ["account", "all"],
-        ["level", "read"],
-      ]);
     const request = await requestId(authorizeUrl(id));
-    for (let index = 0; index < 4; index += 1) {
-      expect(await (await guess(request)).text()).toContain("tries are left");
-    }
-    const fifth = await guess(request);
-    expect(fifth.status).toBe(403);
-    expect(await fifth.text()).toContain("accepted again at");
-    expect((await guess(request)).status).toBe(404);
-    const locked = await decide(
-      await requestId(authorizeUrl(id)),
-      allow(["account", "all"], ["level", "read"]),
-    );
-    expect(await locked.text()).toContain("Too many wrong passwords");
+    const port = ports.get(work) as FakePort;
+    const post = (fields: [string, string][]) =>
+      form("/oauth/authorize", Object.fromEntries([["request", request], ...fields]), origin());
+    await post([
+      ["pin_account", work],
+      ["owner_check", "send_pin"],
+    ]);
+    const wrong = lastPin(port) === "000000" ? "111111" : "000000";
 
-    const owner = await mcp(TOKEN);
-    const asked = await call(owner, "wa_delete_message", {
-      account_id: work,
-      message_id: "false_1@c.us_1",
-    });
-    const path = new URL(String(asked.data["approval_url"])).pathname;
-    const approved = await form(path, { password: PASSWORD, decision: "approve" }, origin());
-    expect(await approved.text()).toContain("Approved and done.");
-  }, 20_000);
+    for (let index = 0; index < 4; index += 1) {
+      expect(await (await post([["pin", wrong]])).text()).toContain("tries are left");
+    }
+    const fifth = await post([["pin", wrong]]);
+    expect(fifth.status).toBe(403);
+    expect(await fifth.text()).toContain("Too many wrong PINs");
+    expect((await post([["pin", lastPin(port)]])).status).toBe(404);
+  });
+
+  it("says to connect an account first when no account can get a PIN", async () => {
+    for (const id of [work, home]) {
+      (ports.get(id) as FakePort).self = null;
+    }
+    const clientId = String((await register()).data["client_id"]);
+
+    const gate = await (await fetch(authorizeUrl(clientId))).text();
+
+    expect(gate).toContain("Connect an account first");
+    expect(gate).toContain("Don&#39;t allow");
+    expect(gate).not.toContain("Send PIN");
+  });
 
   it("exchanges a code once, only for the same client, address and verifier", async () => {
     const id = String((await register()).data["client_id"]);
@@ -652,8 +684,11 @@ describe("OAuth", () => {
     expect(
       (await call(client, "wa_send_message", { ...message, account_id: work })).data["status"],
     ).toBe("sent");
-    expect((ports.get(home) as FakePort).sent).toEqual([]);
-    expect((ports.get(work) as FakePort).sent).toHaveLength(1);
+    // Only the alert about the new app went to Work's own chat, besides the message.
+    const toChats = (id: string) =>
+      (ports.get(id) as FakePort).sent.filter(({ chatId }) => chatId === "1@c.us");
+    expect(toChats(home)).toEqual([]);
+    expect(toChats(work)).toHaveLength(1);
   });
 
   it("gives a manager all accounts, and reads by default only the one account it can use", async () => {
@@ -726,14 +761,14 @@ describe("OAuth", () => {
     expect((await call(manager, "wa_revoke_client", { client_id: id })).isError).toBe(true);
   });
 
-  it("logs no token, code, secret, password or name", async () => {
+  it("logs no token, code, secret, PIN or name", async () => {
     const { id, access, refresh } = await connect(["account", "all"], ["level", "read"]);
     await codeFor(id, [
       ["account", "all"],
       ["level", "read"],
     ]);
 
-    for (const value of [access, refresh, PASSWORD, "Test client", "the-state", CHALLENGE]) {
+    for (const value of [access, refresh, "Test client", "the-state", CHALLENGE]) {
       expect(logs).not.toContain(value);
     }
   });

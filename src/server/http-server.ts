@@ -7,6 +7,7 @@ import type { Logger } from "../logging/logger.js";
 import type { MediaHandler } from "../media/media-route.js";
 import { isOAuthPath, type OAuthHandler, RESOURCE_METADATA_PATH } from "../oauth/oauth-route.js";
 import type { DisableHandler } from "../owner-check/alerts.js";
+import { LOCAL_SIGN_IN_PATH, type LocalSignInHandler } from "../sign-in/local-sign-in.js";
 import type { SignInHandler } from "../sign-in/sign-in-route.js";
 import type { SetupHandler } from "../webhooks/setup-route.js";
 import { createAuthenticator } from "./access.js";
@@ -25,7 +26,7 @@ export interface HttpServerOptions {
   readonly logger: Logger;
   /** Serves download links at /media/<token>. */
   readonly media?: MediaHandler;
-  /** Connects clients with OAuth. Without it, only the static token is accepted. */
+  /** Connects clients with OAuth. Without it, as in some tests, only the static token works. */
   readonly oauth?: OAuthHandler;
   /** The client of a valid OAuth access token. */
   readonly clientOfAccessToken?: (token: string) => string | undefined;
@@ -37,6 +38,8 @@ export interface HttpServerOptions {
   readonly webhooks?: SetupHandler;
   /** Serves the Disable links of the owner's alerts at /disable/<token>. */
   readonly disable?: DisableHandler;
+  /** Gives the command on this machine a sign-in link, at /local/sign-in. */
+  readonly localSignIn?: LocalSignInHandler;
 }
 
 function sendJson(
@@ -73,7 +76,7 @@ const DISABLE_PREFIX = "/disable/";
 
 /** Names a route for the log. A path that is not known could contain anything, such as a token. */
 function routeOf(path: string): string {
-  if (path === "/mcp" || path === "/health") {
+  if (path === "/mcp" || path === "/health" || path === LOCAL_SIGN_IN_PATH) {
     return path;
   }
   if (BRAND_FILES.has(path)) {
@@ -194,13 +197,17 @@ export function createHttpServer(options: HttpServerOptions): Server {
       }
     } else if (path === "/mcp") {
       serveMcp(request, response).catch(fail);
+    } else if (path === LOCAL_SIGN_IN_PATH && options.localSignIn !== undefined) {
+      // Called by the command in the container with 127.0.0.1 as the host; the handler accepts
+      // only a direct call from this machine, with the access token.
+      options.localSignIn(request, response).catch(fail);
     } else if (route === "/approve" && options.approvals !== undefined) {
-      // A form from another site could otherwise try passwords in the owner's browser.
+      // A form from another site could otherwise try PINs in the owner's browser.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.approvals(path.slice(APPROVAL_PREFIX.length), request, response).catch(fail);
       }
     } else if (route === "/webhooks" && options.webhooks !== undefined) {
-      // Like approvals: the form takes the owner's password, so it must come from this page.
+      // Like approvals: the form takes a PIN, so it must come from this page.
       if (hasValidHost(request, response) && hasValidOrigin(request, response)) {
         options.webhooks(path.slice(WEBHOOK_PREFIX.length), request, response).catch(fail);
       }
@@ -211,7 +218,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
       }
     } else if (route === "/oauth" && options.oauth !== undefined) {
       // Clients call the other endpoints from their own servers and pages. Only the form with
-      // the owner's password must come from this server's own page.
+      // the PIN must come from this server's own page.
       const isForm = path === "/oauth/authorize" && request.method === "POST";
       if (hasValidHost(request, response) && (!isForm || hasValidOrigin(request, response))) {
         options.oauth(path, request, response).catch(fail);

@@ -7,6 +7,7 @@ import type { WhatsAppPort } from "../accounts/whatsapp-port.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
 import { FakePort, fakeSessionFactory } from "./fake-whatsapp.js";
+import { page, unlock } from "./owner-page.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
 
@@ -26,6 +27,8 @@ export interface Harness {
   tools(): Promise<{ name: string; annotations: Record<string, unknown> }[]>;
   /** Adds an account, connects it to a fake WhatsApp, and returns both. */
   connected(name?: string): Promise<{ id: string; port: FakePort }>;
+  /** Opens an approval page with a PIN in the first account's own chat, and approves. */
+  approve(url: string): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -35,6 +38,7 @@ export async function startHarness(variables: NodeJS.ProcessEnv = {}): Promise<H
   const ports = new Map<string, WhatsAppPort>();
   const events: SessionEvents[] = [];
   let logs = "";
+  let owner: { id: string; port: FakePort } | undefined;
   const server = await start(
     {
       NODE_ENV: "development",
@@ -84,12 +88,18 @@ export async function startHarness(variables: NodeJS.ProcessEnv = {}): Promise<H
       const added = await call("wa_add_account", { name });
       const id = String(added.data["id"]);
       const port = new FakePort();
-      // Without an own chat, owner pages ask for the owner password, which these tests type.
-      port.self = null;
       ports.set(id, port);
       await call("wa_connect_account", { account_id: id });
       events.at(-1)?.onReady();
+      owner ??= { id, port };
       return { id, port };
+    },
+    async approve(url) {
+      if (owner === undefined) {
+        throw new Error("Connect an account first.");
+      }
+      const { cookie } = await unlock(url, server.port, owner.port, owner.id);
+      await page(url, server.port, { cookie, form: { decision: "approve" } });
     },
     async stop() {
       await client.close();

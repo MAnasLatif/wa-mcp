@@ -1,10 +1,10 @@
-import { randomBytes } from "node:crypto";
 import type { MessageView } from "./whatsapp-port.js";
 
 /**
  * Every message that the server writes to the owner's own chat for security, such as a PIN or
- * an alert, starts with this. The account's own messages that start with it stay hidden from
- * clients also after a restart, when the registry below is empty.
+ * an alert, starts with this. The account's own messages that start with it are hidden from
+ * clients from the moment WhatsApp reports them, also before the send returns their ID, and
+ * after a restart, when the registry below is empty.
  */
 export const SECURITY_PREFIX = "🔐 wa-mcp";
 
@@ -24,15 +24,14 @@ export function messageKey(messageId: string): string {
 }
 
 interface Entries {
-  /** Message keys and markers, each with the time until which it stays hidden. */
+  /** Message keys, each with the time until which it stays hidden. */
   readonly keys: Map<string, number>;
-  readonly markers: Map<string, number>;
 }
 
 /**
  * The security messages of each account, which no client and no webhook may see. A message is
- * registered by a marker before it is sent, because WhatsApp can report it before the send
- * returns its ID, and by its ID afterwards.
+ * hidden by its prefix, and by its ID once the send returns it, so that also an action by ID,
+ * such as a reaction or a reply, finds nothing.
  */
 export class SecurityMessages {
   readonly #accounts = new Map<string, Entries>();
@@ -40,15 +39,6 @@ export class SecurityMessages {
 
   constructor(now: () => number = Date.now) {
     this.#now = now;
-  }
-
-  /** A new random marker, to put into a message before it is sent. */
-  static newMarker(): string {
-    return `#${randomBytes(6).toString("hex")}`;
-  }
-
-  hideMarker(accountId: string, marker: string): void {
-    remember(this.#entries(accountId).markers, marker, this.#now() + HIDE_FOR_MS);
   }
 
   hideMessage(accountId: string, messageId: string): void {
@@ -64,19 +54,7 @@ export class SecurityMessages {
     if (message.fromMe && message.body.trimStart().startsWith(SECURITY_PREFIX)) {
       return true;
     }
-    const entries = this.#accounts.get(accountId);
-    if (entries === undefined) {
-      return false;
-    }
-    if (this.#has(entries.keys, messageKey(message.id))) {
-      return true;
-    }
-    for (const marker of [...entries.markers.keys()]) {
-      if (this.#has(entries.markers, marker) && message.body.includes(marker)) {
-        return true;
-      }
-    }
-    return false;
+    return this.isHiddenId(accountId, message.id);
   }
 
   forgetAccount(accountId: string): void {
@@ -86,7 +64,7 @@ export class SecurityMessages {
   #entries(accountId: string): Entries {
     let entries = this.#accounts.get(accountId);
     if (entries === undefined) {
-      entries = { keys: new Map(), markers: new Map() };
+      entries = { keys: new Map() };
       this.#accounts.set(accountId, entries);
     }
     return entries;

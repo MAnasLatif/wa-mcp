@@ -29,8 +29,6 @@ export interface WebhookToolOptions {
   readonly links: SetupLinks;
   readonly accounts: AccountManager;
   readonly publicUrl: URL;
-  /** Whether the owner set a password, without which the setup page saves nothing. */
-  readonly hasOwnerPassword: boolean;
   readonly logger: Logger;
 }
 
@@ -58,8 +56,8 @@ function describe(webhook: Webhook, pending: number): Record<string, unknown> {
 }
 
 /**
- * Where a webhook sends, its endpoint, headers and secret, is set only on a page with the owner
- * password, so that no client can send the account's messages to an endpoint of its choice.
+ * Where a webhook sends, its endpoint, headers and secret, is set only on a page that opens with
+ * a PIN from the owner's WhatsApp, so that no client can send the account's messages to an endpoint of its choice.
  * Clients choose its chats, and list, test, pause, resume and delete webhooks (decision D39).
  * Every tool here needs the manage permission (tool-guard.ts).
  */
@@ -92,7 +90,7 @@ export function registerWebhookTools(options: WebhookToolOptions): ToolRegistrat
       {
         title: "Get a link to add or change a webhook",
         description:
-          "Returns a one-time link to a page on which the owner adds a webhook for an account, or changes or deletes the given one. There the owner enters a name, the web address, optional headers such as their own token, an optional signing secret, and optionally chats, and confirms with the owner password. Give the link to the owner; never ask for the address, headers, secret or password in the conversation. Choose chats afterwards with wa_set_webhook_chats. " +
+          "Returns a one-time link to a page on which the owner adds a webhook for an account, or changes or deletes the given one. There the owner enters a name, the web address, optional headers such as their own token, an optional signing secret, and optionally chats. The page opens only with a PIN sent to the owner's own WhatsApp chat. Give the link to the owner; never ask for the address, headers, secret or PIN in the conversation. Choose chats afterwards with wa_set_webhook_chats. " +
           OWNER_LINK_RULE,
         inputSchema: z.strictObject({
           account_id: accountId,
@@ -103,11 +101,6 @@ export function registerWebhookTools(options: WebhookToolOptions): ToolRegistrat
       },
       ({ account_id, webhook_id }) =>
         runTool("wa_get_webhook_setup_link", logger, () => {
-          if (!options.hasOwnerPassword) {
-            throw new AccountError(
-              "Webhooks are off, because the server has no OWNER_PASSWORD. The owner sets it on the server first.",
-            );
-          }
           if (!accounts.list().some(({ id }) => id === account_id)) {
             throw new AccountError(
               "There is no account with this ID. List the accounts to see the IDs.",

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 /** How long a setup link works. Filling in the page and copying the secret takes a while. */
 export const SETUP_LINK_LIFETIME_MS = 30 * 60 * 1000;
 
-/** Wrong passwords on one link, after which the link stops working. */
+/** Wrong PINs on one link, after which the link stops working. */
 export const ATTEMPTS_PER_LINK = 5;
 
 /** Old links are dropped first when there are more, so that the memory stays bounded. */
@@ -77,8 +77,8 @@ export class SetupLinks {
     };
   }
 
-  /** Counts a wrong password, and returns how many are left before the link stops working. */
-  countWrongPassword(token: string): number {
+  /** Counts a wrong PIN, and returns how many are left before the link stops working. */
+  countWrongPin(token: string): number {
     const entry = this.#entries.get(token);
     if (entry === undefined) {
       return 0;

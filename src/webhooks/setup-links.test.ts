@@ -35,16 +35,16 @@ describe("SetupLinks", () => {
     expect(links.resolve(token)).toBeUndefined();
   });
 
-  it("stops a link after too many wrong passwords", () => {
+  it("stops a link after too many wrong PINs", () => {
     const links = new SetupLinks();
     const { token } = links.create("acc_1", undefined);
 
     for (let left = ATTEMPTS_PER_LINK - 1; left > 0; left -= 1) {
-      expect(links.countWrongPassword(token)).toBe(left);
+      expect(links.countWrongPin(token)).toBe(left);
     }
-    expect(links.countWrongPassword(token)).toBe(0);
+    expect(links.countWrongPin(token)).toBe(0);
     expect(links.resolve(token)).toBeUndefined();
-    expect(links.countWrongPassword(token)).toBe(0);
+    expect(links.countWrongPin(token)).toBe(0);
   });
 
   it("keeps a bounded number of links, dropping expired ones first and then the oldest", () => {

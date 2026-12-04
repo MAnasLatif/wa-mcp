@@ -2,22 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chat, contact } from "../testing/fake-whatsapp.js";
 import { type Harness, startHarness } from "../testing/tool-harness.js";
 
-const PASSWORD = "the owner's own password";
-
-async function approve(url: string, port: number): Promise<void> {
-  const { pathname } = new URL(url);
-  await fetch(`http://127.0.0.1:${port}${pathname}`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", host: "localhost" },
-    body: new URLSearchParams({ password: PASSWORD, decision: "approve" }),
-  });
-}
-
 describe("group tools", () => {
   let harness: Harness;
 
   beforeEach(async () => {
-    harness = await startHarness({ OWNER_PASSWORD: PASSWORD });
+    harness = await startHarness();
   });
 
   afterEach(async () => {
@@ -171,7 +160,7 @@ describe("group tools", () => {
     expect(asked.data).toMatchObject({ status: "waiting_for_owner" });
     expect(port.changes).toEqual([]);
 
-    await approve(String(asked.data["approval_url"]), harness.server.port);
+    await harness.approve(String(asked.data["approval_url"]));
     expect(port.changes).toEqual([change]);
   });
 

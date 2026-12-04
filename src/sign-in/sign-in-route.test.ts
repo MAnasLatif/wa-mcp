@@ -7,28 +7,29 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionEvents } from "../accounts/session.js";
 import { createLogger } from "../logging/logger.js";
 import { type RunningServer, start } from "../startup.js";
-import { fakeSession } from "../testing/fake-whatsapp.js";
+import { FakePort, fakeSession } from "../testing/fake-whatsapp.js";
+import { page, unlock } from "../testing/owner-page.js";
 
 const TOKEN = "test-token-".padEnd(64, "x");
-const PASSWORD = "the owner's own password";
 
 describe("sign-in page and pairing code", () => {
   let server: RunningServer;
   let client: Client;
   let sessions: SessionEvents[];
+  let ports: FakePort[];
   let dataDirectory: string;
   let logs: string;
 
   beforeEach(async () => {
     dataDirectory = await mkdtemp(join(tmpdir(), "wa-mcp-sign-in-"));
     sessions = [];
+    ports = [];
     logs = "";
     server = await start(
       {
         NODE_ENV: "development",
         PUBLIC_URL: "http://localhost",
         MCP_ACCESS_TOKEN: TOKEN,
-        OWNER_PASSWORD: PASSWORD,
       },
       createLogger({
         write: (line: string) => {
@@ -42,7 +43,9 @@ describe("sign-in page and pairing code", () => {
         dataDirectory,
         createSession: (_accountId, events) => {
           sessions.push(events);
-          return fakeSession();
+          const port = new FakePort();
+          ports.push(port);
+          return fakeSession(port);
         },
       },
     );
@@ -174,21 +177,18 @@ describe("sign-in page and pairing code", () => {
   it("stops the link of a removed account", async () => {
     const id = await waitingAccount();
     const path = pathOf((await call("wa_get_sign_in_code", { account_id: id })).text);
+    // The PIN for the approval goes to another account, which is connected.
+    const home = await client.callTool({ name: "wa_add_account", arguments: { name: "Home" } });
+    const homeId = String((home.structuredContent as { id: string }).id);
+    await call("wa_connect_account", { account_id: homeId });
+    sessions[1]?.onReady();
     const asked = await client.callTool({
       name: "wa_remove_account",
       arguments: { account_id: id },
     });
-    const approval = new URL(
-      String((asked.structuredContent as { approval_url: string }).approval_url),
-    );
-    await open(approval.pathname, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        origin: "http://localhost",
-      },
-      body: new URLSearchParams({ password: PASSWORD, decision: "approve" }),
-    });
+    const approval = String((asked.structuredContent as { approval_url: string }).approval_url);
+    const { cookie } = await unlock(approval, server.port, ports[1] as FakePort, homeId);
+    await page(approval, server.port, { cookie, form: { decision: "approve" } });
 
     expect((await open(path)).status).toBe(404);
   });

@@ -138,7 +138,7 @@ export class OwnerAlerts {
       return;
     }
     try {
-      await this.#messenger.send(to, text);
+      await this.#messenger.send(to, "alert", text);
       this.#logger.info("owner_alert.sent", { accountId: to });
     } catch {
       this.#logger.warn("owner_alert.failed", { accountId: to });

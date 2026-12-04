@@ -83,7 +83,7 @@ export function page(title: string, body: string, options: PageOptions = {}): st
     options.refreshSeconds === undefined
       ? ""
       : `<meta http-equiv="refresh" content="${options.refreshSeconds}">`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">${refresh}<title>${escapeHtml(title)}</title>${ICON_LINKS}<style>${STYLE}${options.style ?? ""}</style></head><body><header class="bar"><span>${BAR_LOGO}WhatsApp MCP Server</span></header><main>${body}</main><footer>A private page of your own server. Check the address before you type your password.</footer></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">${refresh}<title>${escapeHtml(title)}</title>${ICON_LINKS}<style>${STYLE}${options.style ?? ""}</style></head><body><header class="bar"><span>${BAR_LOGO}WhatsApp MCP Server</span></header><main>${body}</main><footer>A private page of your own server. Check the address before you type a PIN.</footer></body></html>`;
 }
 
 /** The first letter of a name, for a round avatar, as WhatsApp shows chats without a photo. */

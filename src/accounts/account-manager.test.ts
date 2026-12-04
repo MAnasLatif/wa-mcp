@@ -178,11 +178,10 @@ describe("AccountManager", () => {
       const { id } = manager.add("Personal");
       await manager.connect(id);
       manager.security.hideMessage(id, "false_1@c.us_secret");
-      const marker = "#a1b2c3d4e5f6";
-      manager.security.hideMarker(id, marker);
+      const own = received("🔐 wa-mcp PIN\n\n*123 456*");
 
       session().events.onMessage(received("secret"));
-      session().events.onMessage(received(`code ${marker}`));
+      session().events.onMessage({ ...own, message: { ...own.message, fromMe: true } });
       session().events.onMessage(received("visible"));
 
       expect(heard).toEqual(["visible"]);

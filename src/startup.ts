@@ -5,12 +5,8 @@ import { join } from "node:path";
 import { AccountManager } from "./accounts/account-manager.js";
 import type { SessionFactory } from "./accounts/session.js";
 import { createApprovalHandler } from "./approvals/approval-route.js";
-import { ApprovalStore, OwnerPassword } from "./approvals/approval-store.js";
-import {
-  type Configuration,
-  loadConfiguration,
-  OWNER_PASSWORD_RECOMMENDED,
-} from "./config/configuration.js";
+import { ApprovalStore } from "./approvals/approval-store.js";
+import { loadConfiguration } from "./config/configuration.js";
 import type { Logger } from "./logging/logger.js";
 import { MediaLinks } from "./media/media-links.js";
 import { createMediaHandler } from "./media/media-route.js";
@@ -24,6 +20,7 @@ import { ApprovedContacts } from "./sending/approved-contacts.js";
 import { SendJournal } from "./sending/send-journal.js";
 import { createHttpServer } from "./server/http-server.js";
 import { createMcpRequestHandler } from "./server/mcp-server.js";
+import { createLocalSignInHandler } from "./sign-in/local-sign-in.js";
 import { SignInLinks } from "./sign-in/sign-in-links.js";
 import { createSignInHandler } from "./sign-in/sign-in-route.js";
 import { DATA_DIRECTORY, FileAccountStore, prepareDataDirectory } from "./storage/account-store.js";
@@ -87,24 +84,6 @@ async function prepareBrowser(logger: Logger, browser?: Browser): Promise<Browse
   return found;
 }
 
-/** The server runs without the password, so the log is the only place that can say why. */
-function reportOwnerPassword(configuration: Configuration, logger: Logger): void {
-  const { ownerPassword, ownerPasswordProblem } = configuration;
-  if (ownerPasswordProblem !== undefined) {
-    logger.error("configuration.owner_password_not_used", {
-      reason: ownerPasswordProblem,
-      off: "approvals and OAuth",
-    });
-  } else if (
-    ownerPassword !== undefined &&
-    [...ownerPassword].length < OWNER_PASSWORD_RECOMMENDED
-  ) {
-    logger.warn("configuration.owner_password_short", {
-      recommended: OWNER_PASSWORD_RECOMMENDED,
-    });
-  }
-}
-
 /**
  * Validates the configuration, takes the data volume and starts the server.
  *
@@ -118,7 +97,6 @@ export async function start(
   options: StartOptions = {},
 ): Promise<RunningServer> {
   const configuration = loadConfiguration(variables);
-  reportOwnerPassword(configuration, logger);
   const dataDirectory = options.dataDirectory ?? DATA_DIRECTORY;
   const createSession =
     options.createSession ??
@@ -169,15 +147,9 @@ export async function start(
   const signInLinks = new SignInLinks();
   const setupLinks = new SetupLinks();
   const journal = new SendJournal();
-  // Approvals and webhook pages share one count of wrong passwords: both are reached by links
-  // that a client holds, and neither may give it more tries than the other.
-  const ownerPassword =
-    configuration.ownerPassword === undefined
-      ? undefined
-      : new OwnerPassword(configuration.ownerPassword);
-  const approvals = new ApprovalStore(ownerPassword);
-  // Every owner page confirms with a PIN in the owner's own WhatsApp chat, which no client can
-  // read, and falls back to the owner password without a reachable account (#131).
+  const approvals = new ApprovalStore();
+  // Every owner page opens only with a PIN in the owner's own WhatsApp chat, which no client can
+  // read (#131, #140).
   const messenger = new SelfChatMessenger(accounts, logger);
   const ownerCheck = new OwnerCheck(messenger, logger);
   const disableLinks = new DisableLinks();
@@ -212,7 +184,6 @@ export async function start(
         links: setupLinks,
         accounts,
         publicUrl: configuration.publicUrl,
-        hasOwnerPassword: ownerPassword !== undefined,
         logger,
       }),
     ],
@@ -226,12 +197,11 @@ export async function start(
     handler,
     logger,
     media: createMediaHandler(mediaLinks, accounts, logger),
-    approvals: createApprovalHandler(approvals, ownerCheck, ownerPassword),
+    approvals: createApprovalHandler(approvals, ownerCheck),
     signIn: createSignInHandler(signInLinks, accounts),
     webhooks: createSetupHandler({
       links: setupLinks,
       store: webhookStore,
-      password: ownerPassword,
       accounts,
       check: ownerCheck,
       onChange: (change) => void alerts.webhookChanged(change),
@@ -246,22 +216,22 @@ export async function start(
       },
       logger,
     }),
-    ...(configuration.ownerPassword === undefined
-      ? {}
-      : {
-          clientOfAccessToken: (token: string) => oauth.clientOfAccessToken(token),
-          oauth: createOAuthHandler({
-            store: oauth,
-            accounts,
-            publicUrl: configuration.publicUrl,
-            // Anyone can reach the consent page, so wrong passwords there are counted apart and
-            // cannot lock the owner out of approvals.
-            password: new OwnerPassword(configuration.ownerPassword),
-            check: ownerCheck,
-            onClientApproved: (approval) => void alerts.clientApproved(approval),
-            logger,
-          }),
-        }),
+    clientOfAccessToken: (token: string) => oauth.clientOfAccessToken(token),
+    oauth: createOAuthHandler({
+      store: oauth,
+      accounts,
+      publicUrl: configuration.publicUrl,
+      check: ownerCheck,
+      onClientApproved: (approval) => void alerts.clientApproved(approval),
+      logger,
+    }),
+    localSignIn: createLocalSignInHandler({
+      accounts,
+      links: signInLinks,
+      publicUrl: configuration.publicUrl,
+      accessToken: configuration.accessToken,
+      logger,
+    }),
   });
 
   try {

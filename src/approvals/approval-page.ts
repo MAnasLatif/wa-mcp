@@ -1,4 +1,3 @@
-import { CONFIRM_STYLE } from "../owner-check/owner-check-page.js";
 import { escapeHtml, page } from "../server/html-page.js";
 import type { ApprovalStatus, ApprovalSummary } from "./approval-store.js";
 
@@ -12,7 +11,6 @@ function details(summary: ApprovalSummary): string {
 /** The page on which the owner approves or declines, with the exact action. */
 export function approvalForm(
   view: ApprovalStatus & { readonly summary: ApprovalSummary },
-  confirm: string,
   message?: string,
 ): string {
   const notice = message === undefined ? "" : `<div class="notice">${escapeHtml(message)}</div>`;
@@ -22,13 +20,11 @@ export function approvalForm(
 <p class="muted">Your AI assistant asked to do this. Nothing happens unless you approve, and then it runs once, exactly as shown. This request works until <time datetime="${escapeHtml(view.expiresAt)}">${escapeHtml(view.expiresAt.slice(11, 16))} UTC</time>.</p>
 ${notice}${details(view.summary)}
 <form method="post">
-${confirm}
 <div class="actions">
 <button class="approve" type="submit" name="decision" value="approve">Approve</button>
 <button type="submit" name="decision" value="decline" formnovalidate>Decline</button>
 </div>
 </form>`,
-    { style: CONFIRM_STYLE },
   );
 }
 
@@ -37,7 +33,7 @@ const STATE_TEXT: Readonly<Record<string, string>> = {
   failed: "Approved, but it failed.",
   declined: "Declined. Nothing was done.",
   expired: "This request expired. Nothing was done.",
-  locked: "Locked after too many wrong PINs or passwords. Nothing was done.",
+  locked: "Locked after too many wrong PINs. Nothing was done.",
   running: "Approved. It is running now.",
 };
 
@@ -57,12 +53,5 @@ export function notFoundPage(): string {
   return page(
     "Not found",
     `<h1>This approval link no longer works</h1><p class="muted">It may have expired, or the server restarted. Ask your AI assistant to request the action again.</p>`,
-  );
-}
-
-export function unavailablePage(): string {
-  return page(
-    "Approvals are off",
-    `<h1>Approvals are off</h1><p class="muted">Set OWNER_PASSWORD on the server to approve actions.</p>`,
   );
 }
