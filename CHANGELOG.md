@@ -4,6 +4,20 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `docker compose exec wa-mcp node dist/connect-account.js Personal` connects the first WhatsApp account from the server and prints its sign-in link. It works only on the server itself, with the access token (#143)
+
+### Changed
+
+- Owner pages show nothing but the PIN step until the right PIN is typed: the webhook page no longer shows chats, the approval page the action, or the consent page the app's request before it. The PIN then opens the page for 30 minutes in that browser, and saving needs no second confirmation (#141, #142)
+- The PIN message shows the PIN alone in bold, split in two groups of three, and says what it opens. It no longer carries an ID line (#141)
+- Sign-in for apps (OAuth) is always on (#143)
+
+### Removed
+
+- `OWNER_PASSWORD`. Owner pages confirm only with a PIN from your own WhatsApp chat; with no connected account they say to connect one first. Delete the line from `.env` (#143)
+
 ## [0.5.0] - 2026-12-04
 
 **Update if you run 0.4:** run the update command. No setting changes. Owner pages now send a PIN to your own WhatsApp chat ("Message yourself") instead of asking for the owner password, as long as an account is connected. Keep the password: it is still used when no account is connected.

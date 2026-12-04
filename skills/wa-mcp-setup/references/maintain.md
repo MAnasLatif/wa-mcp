@@ -51,9 +51,8 @@ Tell the user: the backup can sign in to every number without the phone. Keep it
 
 Each number needs about 700 MB. Set `MEMORY`, such as `set_env MEMORY 3g` for four, and START. On a cloud server, the machine needs that much memory plus about 500 MB; resize it in the provider's console first, after asking the user about the new price. On this computer, raise Docker Desktop's memory too.
 
-## Change a secret
+## Change the access token
 
-- **Owner password:** the user runs the owner password command of SKILL.md again, or you set it from the chat as SKILL.md allows. Then START. Apps stay connected.
 - **Access token**, when it leaked or an app that used it should stop: `set_env MCP_ACCESS_TOKEN "$(openssl rand -hex 32)"`, START, then update every app that uses the token ([clients.md](clients.md)).
 
 ## Remove everything

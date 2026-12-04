@@ -46,7 +46,7 @@ set_env PUBLIC_URL http://localhost:3000
 set_env MCP_ACCESS_TOKEN "$(openssl rand -hex 32)"
 ```
 
-Use another generator from SKILL.md where `openssl` is missing. Then set the owner password as SKILL.md says, in **The two secrets**, and check each setting with `env_is_set`.
+Use another generator from SKILL.md where `openssl` is missing. Then check each setting with `env_is_set`.
 
 ## 4. Start
 

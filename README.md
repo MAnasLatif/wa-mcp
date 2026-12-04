@@ -41,7 +41,7 @@ Your assistant cannot install skills? Paste this instead:
 
 > Read https://raw.githubusercontent.com/MAnasLatif/wa-mcp/main/skills/wa-mcp-setup/SKILL.md and follow it to set up the WhatsApp MCP server for me.
 
-An assistant that can run commands, such as Claude Code, Codex or Cursor, does the setup itself. A chat-only assistant guides you step by step instead. The owner password, which approves risky actions, stays with you: the assistant offers you to set it yourself, so that it never sees it. The skill is published on [skills.sh](https://skills.sh), and lives in [skills/wa-mcp-setup](skills/wa-mcp-setup/SKILL.md). To do it by hand, follow the [Quick start](#quick-start).
+An assistant that can run commands, such as Claude Code, Codex or Cursor, does the setup itself. A chat-only assistant guides you step by step instead. Risky actions and new apps are approved with a PIN that the server sends to your own WhatsApp chat, which no assistant can read. The skill is published on [skills.sh](https://skills.sh), and lives in [skills/wa-mcp-setup](skills/wa-mcp-setup/SKILL.md). To do it by hand, follow the [Quick start](#quick-start).
 
 ## Contents
 
@@ -66,7 +66,7 @@ An assistant that can run commands, such as Claude Code, Codex or Cursor, does t
 | **Any MCP client** | ChatGPT, Claude, Codex and others, over OAuth or an access token. The server contains no AI; your client does the thinking. |
 | **79 tools** | Chats, messages, files, polls, events, groups, channels, statuses, labels and profiles. |
 | **Content unchanged** | Files and text reach the client exactly as WhatsApp delivered them. |
-| **Approval based on risk** | Deletes, bulk sends and new recipients need your password on your own page, outside the conversation. |
+| **Approval based on risk** | Deletes, bulk sends and new recipients need your approval on your own page, which opens only with a PIN from your own WhatsApp chat. |
 | **Simple pages** | Sign in with a QR code that updates itself, and approve actions on light, fast pages that work on any phone. |
 | **Webhooks** | Your own system hears about new messages from the chats you choose, at once. |
 | **Runs anywhere with Docker** | One published image for amd64 and arm64, HTTPS by Caddy, and sessions on a volume. |
@@ -83,7 +83,7 @@ flowchart LR
     server -->|"Webhook: a new message arrived"| system["Your own system"]
 ```
 
-Your AI client asks; the server reads and sends through WhatsApp Web for each of your accounts. Anything risky waits for your password on a page of your own server, which no client can open for you.
+Your AI client asks; the server reads and sends through WhatsApp Web for each of your accounts. Anything risky waits for you on a page of your own server, which opens only with a PIN that the server sends to your own WhatsApp chat, so no client can open it for you.
 
 ## Quick start
 
@@ -94,11 +94,12 @@ mkdir -p ~/wa-mcp && cd ~/wa-mcp
 curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/compose.yaml
 curl -fsSLO https://github.com/MAnasLatif/wa-mcp/releases/latest/download/chromium-seccomp.json
 curl -fsSL -o .env https://github.com/MAnasLatif/wa-mcp/releases/latest/download/env.example
-chmod 600 .env && nano .env   # set NODE_ENV, PUBLIC_URL, MCP_ACCESS_TOKEN and OWNER_PASSWORD
+chmod 600 .env && nano .env   # set NODE_ENV, PUBLIC_URL and MCP_ACCESS_TOKEN
 docker compose up --detach
+docker compose exec wa-mcp node dist/connect-account.js Personal
 ```
 
-Then add `https://your-domain/mcp` as a connector in your AI client, and ask it: *"Add a WhatsApp account named Work and connect it."* The guide below explains every step, in about 15 minutes.
+The last command prints a sign-in page: open it and scan the code with WhatsApp. Then add `https://your-domain/mcp` as a connector in your AI client. The guide below explains every step, in about 15 minutes.
 
 ## Run your own server
 
@@ -222,21 +223,19 @@ volumes:
 
 ### 6. Fill in the settings
 
-Create the access token and the owner password:
+Create the access token:
 
 ```bash
-openssl rand -hex 32      # access token
-openssl rand -base64 18   # owner password
+openssl rand -hex 32
 ```
 
-Keep both in a password manager. Then open `.env`, for example with `nano .env`, and set:
+Keep it in a password manager. Then open `.env`, for example with `nano .env`, and set:
 
 | Setting | Value | What it does |
 |---|---|---|
 | `NODE_ENV` | `production` | Runs the server for a public address |
 | `PUBLIC_URL` | `https://wa.example.com` | The address of the server, with no path. Caddy gets the certificate for it, and the server answers only requests for this host |
 | `MCP_ACCESS_TOKEN` | The access token | For clients that cannot use OAuth. Anyone who has it can read and send your messages |
-| `OWNER_PASSWORD` | The owner password | Approves deletes, messages to new numbers and other risky actions, and connects clients with OAuth, on pages that ask for it each time. 4 to 200 characters; 12 or more is far safer. Never give it to a client, and keep `.env` away from any AI tool on that machine. Without it, or with one that breaks the rules, those actions are refused and OAuth is off, and the server keeps running |
 | `IMAGE` | Empty | The latest release. Set a version, such as `ghcr.io/manaslatif/wa-mcp:0.5.0`, to stay on it |
 | `MEMORY` | Empty | 1536 MB, for two accounts. For more, such as `3g` for four |
 | `PORT` | Empty | 3000, inside the machine. With 0.2.0 and older, set `3000`: left empty there, the container never becomes healthy ([#92](https://github.com/MAnasLatif/wa-mcp/issues/92)) |
@@ -262,11 +261,29 @@ curl https://wa.example.com/health
 
 If something else already uses ports 80 and 443, see [Behind an existing nginx](#behind-an-existing-nginx) instead.
 
-### 9. Connect a client
+### 9. Connect WhatsApp
+
+Connect the first account with a command on the server, in the folder with `compose.yaml`:
+
+```bash
+docker compose exec wa-mcp node dist/connect-account.js Personal
+```
+
+It prints a link to a sign-in page on your server. Open it on a computer or a second screen, then on the phone open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan the code. The page shows the newest code by itself, then says **Scan complete** and **Sign-in complete**. The same command connects an account again after WhatsApp signed it out.
+
+Later, a client can add more accounts: ask it *"Add a WhatsApp account named Work and connect it."* If the phone is your only screen, ask for a pairing code instead, for example *"Give me a pairing code for +92 300 1234567"*, and type it under **Link a device → Link with phone number instead**.
+
+Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
+
+**Your PIN.** Every page that grants something, such as allowing an app, approving a risky action or adding a webhook, first shows only a **Send PIN** button and your connected accounts, with their numbers mostly hidden. The server sends a 6-digit PIN to your own chat ("Message yourself") in the account you choose. No AI client can read that chat. Type the PIN, and only then does the page show its details and choices, for that browser only. With no connected account, no PIN can be sent, so connect one first with the command above.
+
+**Approvals.** Deleting, writing to a new number, writing to several chats and other risky actions are never done in the conversation. The client gives you a link to a page on your server. After the PIN, it shows exactly what will happen, and you approve it with one press. The action runs once, and the link expires after 10 minutes.
+
+### 10. Connect a client
 
 Every client needs the address `https://wa.example.com/mcp`. There are two ways to connect it:
 
-- **OAuth**, for clients that support it. Add only the address. The client opens a page on your server, where you choose its accounts and what it may do, and allow it with a PIN that the server sends to your own WhatsApp chat. Check that the page is on your own address.
+- **OAuth**, for clients that support it. Add only the address. The client opens a page on your server. After the PIN from your own WhatsApp chat, you choose its accounts and what it may do. Check that the page is on your own address.
 - **Access token**, for every other client. Send the header `Authorization: Bearer` followed by your access token. It may use every tool for every account, so prefer OAuth.
 
 **Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter the name WhatsApp and the URL `https://wa.example.com/mcp`. Then choose one way:
@@ -309,14 +326,6 @@ Logging out in a client may not end its permission on your server: some clients,
 1. Ask a client that may manage: *"List my connected clients"*. It calls `wa_list_clients`, which shows each client's name, where it returns after sign-in, when you allowed it, and when it last renewed its sign-in.
 2. Several entries with the same name are separate permissions. The one in use is usually the newest, or the one renewed last.
 3. Ask: *"Disconnect the other Codex entries"*. The client calls `wa_revoke_client`, which ends each permission at once.
-
-### 10. Connect WhatsApp
-
-Ask your client: *"Add a WhatsApp account named Work and connect it."* It gives you a link to a sign-in page on your server. Open it, then on the phone open WhatsApp, go to **Settings → Linked devices → Link a device**, and scan the code. The page shows the newest code by itself, then says **Scan complete** and **Sign-in complete**. If the phone is your only screen, ask for a pairing code instead, for example *"Give me a pairing code for +92 300 1234567"*, and type it under **Link a device → Link with phone number instead**. Then ask, for example, *"List my WhatsApp chats."*
-
-Add more accounts the same way. Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
-
-**Approvals.** Deleting, writing to a new number, writing to several chats and other risky actions are never done in the conversation. The client gives you a link to a page on your server that shows exactly what will happen. You approve it there with a PIN: choose one of your connected WhatsApp accounts, press **Send PIN**, and type the 6 digits that arrive in your own chat ("Message yourself"). No AI client can read that chat, so a client that opens the link itself cannot approve. With no connected account, the page asks for the owner password instead. The action runs once, and the link expires after 10 minutes.
 
 ## Maintain your server
 
@@ -430,18 +439,17 @@ First look at `docker compose ps` and `docker compose logs wa-mcp caddy`. On the
 |---|---|
 | `https://wa.example.com` gives a certificate or connection error | The `A` record does not point at the server yet, or ports 80 and 443 are closed. `docker compose logs caddy` says why the certificate failed. With Cloudflare, the record must be **DNS only** |
 | `wa-mcp` restarts, and its log says `Invalid configuration` | The log names the setting. `PUBLIC_URL` must start with `https://` and have no path, and the token needs at least 32 characters. Fix `.env`, then `docker compose up --detach` |
-| Approvals and OAuth are off, and the log says `owner_password_not_used` | The owner password needs 4 to 200 characters and must differ from the token; the log names which rule. 0.2.0 and older stop instead, need 12 characters, and nginx then answers `502`. Fix `.env`, then `docker compose up --detach` |
+| A page says to connect an account first | No WhatsApp account is connected, so no PIN can be sent. Run `docker compose exec wa-mcp node dist/connect-account.js Personal` and open the link it prints |
 | The client gets `401` | With the access token: it is wrong, or the header misses the word `Bearer ` before it. With OAuth: the client was disconnected, so connect it again |
-| The client offers no sign-in, or OAuth answers `404` | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
 | The client cannot register | It may use only a published identity. Choose **Register automatically** where the client asks |
-| A page says too many wrong passwords | Wait until the time on the page, or restart the server to end the wait at once. The consent page and the approvals count apart |
+| A page says too many wrong PINs | The link no longer works. Ask the client for a new link, or connect the client again |
 | A tool is missing | The owner did not allow it for this client. Connect the client again and choose more |
 | Caddy cannot start, and Docker says `port is already allocated` | Something else uses port 80 or 443. After an update from 0.1, run `docker compose up --detach --remove-orphans` |
 | The client gets `403` | The client uses another address than `PUBLIC_URL`, or a proxy does not pass the `Host` header on |
 | `wa-mcp` is `unhealthy`, or `dependency failed to start` | With 0.2.0 and older, set `PORT=3000` in `.env`. Otherwise read `docker compose logs wa-mcp`. Then `docker compose up --detach` |
 | The log says `Another server uses this data volume` | Another copy of the server uses the same volume. Stop it. After a crash, the lock expires by itself within 20 seconds |
 | Accounts disconnect, or `docker compose ps` shows the exit code 137 | The server ran out of memory. Raise `MEMORY`, or use a larger server |
-| Approvals are refused | `OWNER_PASSWORD` is not set. Set it, then `docker compose up --detach` |
+| No PIN arrives | The phone of the chosen account is offline, or the account is not connected. Open WhatsApp on the phone, then press Send PIN again |
 | An account shows `signed_out` | It was removed under **Linked devices** on the phone, or the phone was offline for too long. Connect it again and scan a new QR code |
 | `docker compose up` says that it cannot read `chromium-seccomp.json` | Download it into the folder with `compose.yaml`, as in step 5 |
 | The log has the warning `browser.sandbox` | The host does not let the browser create its sandbox, such as a host that limits user namespaces. The server still works, with each page less isolated. Check that `chromium-seccomp.json` is the one of your release |
@@ -605,7 +613,7 @@ The server has 79 tools, in eight groups. Open a group to see its tools.
 
 `docs/ARCHITECTURE.md` lists every method of whatsapp-web.js with the tool that covers it, or why none does.
 
-**Writing to someone new.** A message to a number that the account has no chat with needs your password once. Approve the first message, or approve the contact ahead of time without sending anything, for example: *"Ask me to approve +92 300 1234567 for my Work account"*. After that, the client may keep writing to that contact, and asks you before each message as for any chat. Ask *"List my approved contacts"* to see them, or take one back.
+**Writing to someone new.** A message to a number that the account has no chat with needs your approval once. Approve the first message, or approve the contact ahead of time without sending anything, for example: *"Ask me to approve +92 300 1234567 for my Work account"*. After that, the client may keep writing to that contact, and asks you before each message as for any chat. Ask *"List my approved contacts"* to see them, or take one back.
 
 Tools that send or change something are marked as such, so the client asks before they run. The same message to the same chat is refused for 10 minutes, and a send that WhatsApp does not confirm is reported as unknown and never repeated.
 
@@ -618,10 +626,10 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measuremen
 A webhook sends each new message that someone writes in the chosen chats of an account to your own HTTPS endpoint, so that your own system can react to it. The server itself still never replies.
 
 1. Ask the AI client, for example: "Add a webhook for my Personal account." It calls `wa_get_webhook_setup_link` and gives you a link.
-2. Open the link. Give the webhook a name and your web address. If your system expects a token, add it as a header, such as `Authorization: Bearer your-token`, and if it checks signatures, give your own signing secret. Confirm with a PIN from your own WhatsApp chat, or the owner password when no account is connected. Choosing chats here is optional. Afterwards your own chat gets an alert with a link that pauses the webhook at once, in case you did not make the change.
+2. Open the link. Give the webhook a name and your web address. If your system expects a token, add it as a header, such as `Authorization: Bearer your-token`, and if it checks signatures, give your own signing secret. The page opens only after you type a PIN from your own WhatsApp chat. Choosing chats here is optional. Afterwards your own chat gets an alert with a link that pauses the webhook at once, in case you did not make the change.
 3. Tell the client which contacts and groups the webhook should listen to, for example: "Send messages from Ali and the Family group to my Orders webhook." It calls `wa_set_webhook_chats`. You can add or remove chats this way at any time, or choose all chats.
 
-Ask the client to list, test, pause, resume or delete webhooks. To change the web address, the headers or the secret, ask it for the link of that webhook: only you can change where messages go. Header values and the secret are never shown to a client. Webhooks need the manage permission, and `OWNER_PASSWORD`.
+Ask the client to list, test, pause, resume or delete webhooks. To change the web address, the headers or the secret, ask it for the link of that webhook: only you can change where messages go. Header values and the secret are never shown to a client. Webhooks need the manage permission.
 
 Each delivery says only that a message arrived, with its IDs, as a `POST` with JSON. It carries no text and no file: your system reads the message through MCP, for example with `wa_get_message_details` or `wa_read_messages`, when it needs it.
 
@@ -683,7 +691,7 @@ Know these before you connect a number.
 - **Received messages can carry instructions.** Anyone who writes to you can try to instruct the AI that reads the chat. The server marks received text as untrusted data and asks you outside the conversation before risky actions, which reduces this risk but cannot remove it. Read what the client wants to send before you allow it.
 - **Single messages rely on your client.** A message to a chat that already exists needs only the client's own prompt. If you turned those prompts off, the client can send such messages without asking.
 - **Owner links are for you alone.** Approval, webhook and sign-in links say `human_only`, and clients are told never to open them. Even if one does, it cannot confirm: the PIN arrives in your own WhatsApp chat, which the server hides from every client and webhook. After a webhook or app change you get an alert there with a one-time link that turns it off.
-- **Check the address before you type the owner password.** The approval and consent pages are always on your own server, at the address of `PUBLIC_URL`. Anyone can register a client under any name, so allow only one that you just connected yourself.
+- **Check the address before you type a PIN.** The approval and consent pages are always on your own server, at the address of `PUBLIC_URL`. Anyone can register a client under any name, so allow only one that you just connected yourself.
 - **The access token opens everything.** A client that uses it may use every tool for every account, and cannot be disconnected alone. Prefer OAuth. If the token leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
 - **Webhooks send messages out of the server.** A webhook gives your endpoint the messages of the chosen chats, so only add endpoints that you control. Messages that arrive while the account is disconnected, or while the webhook is paused, are not sent later.
 - **Sessions are as sensitive as the phone.** The volume and its backups can sign in to your accounts without the phone. Protect the server and the backups, and sign out any session you no longer trust on the phone, under **Linked devices**.
@@ -793,7 +801,7 @@ For daily use, [run your own server](#run-your-own-server). To test a change wit
    docker compose -f compose.tunnel.yaml up --detach --build
    ```
 
-4. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`, then [connect Claude](#9-connect-a-client).
+4. **Check** that `https://wa.example.com/health` answers `{"status":"ok"}`, then [connect Claude](#10-connect-a-client).
 
 While the tunnel runs, the server is reachable from the internet, protected by its token. Stop it when the test is done, with `docker compose -f compose.tunnel.yaml down`.
 

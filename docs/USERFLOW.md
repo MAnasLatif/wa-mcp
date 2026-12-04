@@ -9,8 +9,8 @@ Every journey is implemented. What was tried with which client is in the README 
 1. The owner installs the skill `wa-mcp-setup`, with `npx skills add MAnasLatif/wa-mcp --skill wa-mcp-setup -g`, or gives the assistant the link to its `SKILL.md`, and asks it to set up the server.
 2. The assistant asks one question at a time: a cloud server or this computer, which AI apps, how many numbers, whether the owner can use a terminal, and for a cloud server the provider and the domain. It repeats the plan with any cost, and waits for a yes.
 3. On a cloud server, it creates the machine with the provider's signed-in CLI, or guides the owner through the provider's console, then installs Docker and the release files over SSH. On this computer, it runs only the server, without Caddy, at `http://localhost:3000`.
-4. It creates the access token into `.env` without showing it. It explains the owner password, and first offers the owner to set it in their own terminal; only if the owner cannot or does not want to, and agrees, it sets it from the chat.
-5. It starts the server as in "Start the server" and checks the health. Then it connects the owner's AI apps, guides the sign-in of the first number, and gives two or three test prompts.
+4. It creates the access token into `.env` without showing it.
+5. It starts the server as in "Start the server" and checks the health. It connects the first number with the command on the server and guides its sign-in, because owner pages need a connected account for their PIN. Then it connects the owner's AI apps and gives two or three test prompts.
 6. Later, the owner asks the same assistant how to connect another app, add a webhook, catch replies, update or back up, and it answers from the skill.
 
 ## Start the server
@@ -50,7 +50,9 @@ sequenceDiagram
     Server-->>Client: Connected
 ```
 
-The link opens a page that shows the current QR code and updates itself, then says "Scan complete" and "Sign-in complete"; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code. The owner never needs the hosting dashboard or a terminal.
+The link opens a page that shows the current QR code and updates itself, then says "Scan complete" and "Sign-in complete"; it works for 10 minutes and ends with the sign-in. When the owner's only screen is the phone being linked, the client asks for a pairing code for its number instead, and the owner types it on the phone under Linked devices, Link with phone number instead. If the code expires, the client asks for a new one. After ten codes without a scan the account disconnects, and connecting it again gives a new code.
+
+The first account is connected on the server, before any client, because owner pages send their PIN to a connected account (D46). The owner, or the setup assistant, runs `docker compose exec wa-mcp node dist/connect-account.js Personal`, which prints the same sign-in link. Later accounts are added through a client, and the owner never needs the hosting dashboard or a terminal for them.
 
 ## Read
 
@@ -81,26 +83,26 @@ To write to someone new more than once, the owner approves the contact once: eit
 
 ## Confirm on an owner page
 
-The approval, webhook and consent pages are confirmed the same way (D45).
+The approval, webhook and consent pages are confirmed the same way, and show nothing else until then (D45, D46).
 
 ```mermaid
 flowchart TD
     open["Owner opens the page from the link"] --> reachable{"Is a WhatsApp account connected?"}
-    reachable -->|No| password["Owner types the owner password"]
-    reachable -->|Yes| pick["Owner picks an account, shown with a masked number, and presses Send PIN"]
+    reachable -->|No| connect["The page says to connect an account first"]
+    reachable -->|Yes| pick["The page shows only its title and the accounts, with masked numbers. Owner picks one and presses Send PIN"]
     pick --> sent{"Could the PIN be sent?"}
-    sent -->|No| password
-    sent -->|Yes| chat["The PIN arrives in that account's own chat. No client or webhook can see it"]
-    chat --> type["Owner types the PIN within 5 minutes"]
-    type --> right{"Right PIN, for what the page shows?"}
-    password --> right
-    right -->|"Wrong"| counted["Counted. After five wrong ones the link locks"]
-    right -->|"Form changed"| pick
-    right -->|Yes| done["Done once. The PIN message is deleted"]
-    done --> alert["For a webhook or app change: an alert in the own chat, with a one-time Disable link"]
+    sent -->|No| phone["The page says to check that the phone is online"]
+    phone --> pick
+    sent -->|Yes| chat["The PIN arrives in bold in that account's own chat. No client or webhook can see it"]
+    chat --> type["Owner types the PIN within 5 minutes and presses Open"]
+    type --> right{"Right PIN?"}
+    right -->|No| counted["Counted. After five wrong ones the link locks"]
+    right -->|Yes| shown["The page now shows its details and form. The PIN message is deleted"]
+    shown --> save["Owner saves, approves or allows, with no second confirmation"]
+    save --> alert["For a webhook or app change: an alert in the own chat, with a one-time Disable link"]
 ```
 
-A client may open such a link itself, for example after a message told it to. It still cannot confirm, because it cannot read the PIN.
+A client may open such a link itself, for example after a message told it to. It sees only the PIN step, and cannot go further, because it cannot read the PIN.
 
 Section 8 of the SRS assigns every change to a row of the table (decisions D27 and D28). A message to a chat in the list, or to the account's own chat, is ordinary. A repeat of the same message within 10 minutes is refused unless the client says it is meant.
 
@@ -109,12 +111,12 @@ Section 8 of the SRS assigns every change to a row of the table (decisions D27 a
 ```mermaid
 flowchart TD
     ask["Owner asks the client to add a webhook"] --> link["Client gives a one-time link"]
-    link --> page["Owner enters a name, the web address, and optionally own headers and secret"]
+    link --> pin{"PIN from the own chat right?"}
+    pin -->|No| retry["Nothing shown. After five wrong ones the link locks"]
+    pin -->|Yes| page["Owner enters a name, the web address, and optionally own headers and secret"]
     page --> check{"https and a public address?"}
     check -->|No| fix["The page shows the problem and keeps the input"]
-    check -->|Yes| confirm{"PIN, or the owner password without an account, right?"}
-    confirm -->|No| retry["Nothing saved. After five wrong ones the link locks"]
-    confirm -->|Yes| saved["Saved, and an alert with a pause link goes to the owner's own chat"]
+    check -->|Yes| saved["Saved, and an alert with a pause link goes to the owner's own chat"]
     saved --> chats["Owner tells the client which contacts and groups to listen to"]
     chats --> deliver["New messages from those chats reach the endpoint"]
 ```
