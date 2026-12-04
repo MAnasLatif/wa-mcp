@@ -19,7 +19,7 @@ Run every command in the folder with `compose.yaml`, usually `~/wa-mcp`, on the 
 3. Run `docker compose pull`, then START with `--remove-orphans` added.
 4. Check the health as in the setup, then `docker image prune --force` to remove the old image.
 
-The accounts and apps stay. To stay on a version, set `IMAGE`, such as `set_env IMAGE ghcr.io/manaslatif/wa-mcp:0.4.0`, and START. To go back, set the earlier version the same way.
+The accounts and apps stay. To stay on a version, set `IMAGE`, such as `set_env IMAGE ghcr.io/manaslatif/wa-mcp:0.5.0`, and START. To go back, set the earlier version the same way.
 
 ## Back up
 

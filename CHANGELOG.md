@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+**Update if you run 0.4:** run the update command. No setting changes. Owner pages now send a PIN to your own WhatsApp chat ("Message yourself") instead of asking for the owner password, as long as an account is connected. Keep the password: it is still used when no account is connected.
+
 ### Added
 
 - Owner pages confirm with a PIN: the approval, webhook and consent pages list your connected WhatsApp accounts with masked numbers, and send a 6-digit PIN to the account's own chat ("Message yourself"). It works for 5 minutes, once, only for what the page shows. With no connected account, the page asks for the owner password as before (#135)
@@ -138,7 +142,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.2.1...v0.3.0
