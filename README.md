@@ -266,7 +266,7 @@ If something else already uses ports 80 and 443, see [Behind an existing nginx](
 
 Every client needs the address `https://wa.example.com/mcp`. There are two ways to connect it:
 
-- **OAuth**, for clients that support it. Add only the address. The client opens a page on your server, where you choose its accounts and what it may do, and allow it with the owner password. Check that the page is on your own address before you type it.
+- **OAuth**, for clients that support it. Add only the address. The client opens a page on your server, where you choose its accounts and what it may do, and allow it with a PIN that the server sends to your own WhatsApp chat. Check that the page is on your own address.
 - **Access token**, for every other client. Send the header `Authorization: Bearer` followed by your access token. It may use every tool for every account, so prefer OAuth.
 
 **Claude Desktop and claude.ai.** Open **Customize → Connectors**, choose **Add → Add custom connector**, and enter the name WhatsApp and the URL `https://wa.example.com/mcp`. Then choose one way:
@@ -316,7 +316,7 @@ Ask your client: *"Add a WhatsApp account named Work and connect it."* It gives 
 
 Add more accounts the same way. Each account stays signed in after restarts and updates. WhatsApp signs a linked device out when its phone has been offline for about 14 days, so keep the phones online.
 
-**Approvals.** Deleting, writing to a new number, writing to several chats and other risky actions are never done in the conversation. The client gives you a link to a page on your server that shows exactly what will happen. You approve it there with the owner password. The action runs once, and the link expires after 10 minutes.
+**Approvals.** Deleting, writing to a new number, writing to several chats and other risky actions are never done in the conversation. The client gives you a link to a page on your server that shows exactly what will happen. You approve it there with a PIN: choose one of your connected WhatsApp accounts, press **Send PIN**, and type the 6 digits that arrive in your own chat ("Message yourself"). No AI client can read that chat, so a client that opens the link itself cannot approve. With no connected account, the page asks for the owner password instead. The action runs once, and the link expires after 10 minutes.
 
 ## Maintain your server
 
@@ -618,7 +618,7 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment) for the memory measuremen
 A webhook sends each new message that someone writes in the chosen chats of an account to your own HTTPS endpoint, so that your own system can react to it. The server itself still never replies.
 
 1. Ask the AI client, for example: "Add a webhook for my Personal account." It calls `wa_get_webhook_setup_link` and gives you a link.
-2. Open the link. Give the webhook a name and your web address. If your system expects a token, add it as a header, such as `Authorization: Bearer your-token`, and if it checks signatures, give your own signing secret. Confirm with the owner password. Choosing chats here is optional.
+2. Open the link. Give the webhook a name and your web address. If your system expects a token, add it as a header, such as `Authorization: Bearer your-token`, and if it checks signatures, give your own signing secret. Confirm with a PIN from your own WhatsApp chat, or the owner password when no account is connected. Choosing chats here is optional. Afterwards your own chat gets an alert with a link that pauses the webhook at once, in case you did not make the change.
 3. Tell the client which contacts and groups the webhook should listen to, for example: "Send messages from Ali and the Family group to my Orders webhook." It calls `wa_set_webhook_chats`. You can add or remove chats this way at any time, or choose all chats.
 
 Ask the client to list, test, pause, resume or delete webhooks. To change the web address, the headers or the secret, ask it for the link of that webhook: only you can change where messages go. Header values and the secret are never shown to a client. Webhooks need the manage permission, and `OWNER_PASSWORD`.
@@ -682,6 +682,7 @@ Know these before you connect a number.
 - **ChatGPT.** ChatGPT does not accept a custom access token and connects through OAuth. Its access to tools that write may depend on your plan, and OpenAI's own pages differ on this.
 - **Received messages can carry instructions.** Anyone who writes to you can try to instruct the AI that reads the chat. The server marks received text as untrusted data and asks you outside the conversation before risky actions, which reduces this risk but cannot remove it. Read what the client wants to send before you allow it.
 - **Single messages rely on your client.** A message to a chat that already exists needs only the client's own prompt. If you turned those prompts off, the client can send such messages without asking.
+- **Owner links are for you alone.** Approval, webhook and sign-in links say `human_only`, and clients are told never to open them. Even if one does, it cannot confirm: the PIN arrives in your own WhatsApp chat, which the server hides from every client and webhook. After a webhook or app change you get an alert there with a one-time link that turns it off.
 - **Check the address before you type the owner password.** The approval and consent pages are always on your own server, at the address of `PUBLIC_URL`. Anyone can register a client under any name, so allow only one that you just connected yourself.
 - **The access token opens everything.** A client that uses it may use every tool for every account, and cannot be disconnected alone. Prefer OAuth. If the token leaks, create a new one, put it in `.env`, run `docker compose up --detach`, and update your clients.
 - **Webhooks send messages out of the server.** A webhook gives your endpoint the messages of the chosen chats, so only add endpoints that you control. Messages that arrive while the account is disconnected, or while the webhook is paused, are not sent later.
