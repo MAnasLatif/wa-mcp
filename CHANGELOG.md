@@ -4,6 +4,10 @@ Notable changes are recorded here. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
+**Update if you run 0.5:** delete the `OWNER_PASSWORD` line from `.env`, then run the update command. Owner pages now open only after a PIN from your own WhatsApp chat. If no account is connected, connect one with `docker compose exec wa-mcp node dist/connect-account.js Personal`.
+
 ### Added
 
 - `docker compose exec wa-mcp node dist/connect-account.js Personal` connects the first WhatsApp account from the server and prints its sign-in link. It works only on the server itself, with the access token (#143)
@@ -156,7 +160,8 @@ The first release. The image is `ghcr.io/manaslatif/wa-mcp:0.1.0`, for `linux/am
 - `CHROME_PATH` and `CHROME_SANDBOX`: the server finds the browser and checks its sandbox itself
 - `pnpm start` and `DATA_DIRECTORY`: the server runs only in its Docker image, with its Chromium and the volume at `/data`
 
-[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MAnasLatif/wa-mcp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/MAnasLatif/wa-mcp/compare/v0.3.0...v0.3.1
