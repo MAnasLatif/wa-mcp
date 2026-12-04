@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Discussions
+    url: https://github.com/MAnasLatif/wa-mcp/discussions
+    about: Ask open questions, share ideas and setups, and talk with other users.
   - name: Report a security problem
     url: https://github.com/MAnasLatif/wa-mcp/security/advisories/new
     about: Report it privately. Never describe a vulnerability in a public issue.
